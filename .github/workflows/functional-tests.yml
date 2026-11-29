@@ -1,0 +1,44 @@
+name: Functional Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "build.zig"
+      - "build.zig.zon"
+      - ".github/workflows/functional-tests.yml"
+  pull_request:
+  workflow_dispatch:
+
+# Functional gating only. The PCRE2 differential suite lives in
+# `differential-tests.yml`: it measures semantic drift against a reference
+# implementation, which is a calibration signal rather than a pass/fail
+# gate, so it runs (and may be required) independently of this workflow.
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, ${{ matrix.optimize }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Every optimize mode is a functional gate: safety-inserted code
+        # (ReleaseSafe) can mask UB that only ReleaseFast exposes, which
+        # matters for a low-level library.  The test suite is split into
+        # several small executables (see build.zig) so the ReleaseFast
+        # compiler memory peak stays within free-runner limits.
+        optimize: [Debug, ReleaseSafe, ReleaseFast, ReleaseSmall]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      # The default build step depends on the test step (see build.zig), so
+      # building alone would re-run the whole suite; one command does both.
+      - name: Build and run test suite
+        run: zig build test -Doptimize=${{ matrix.optimize }}

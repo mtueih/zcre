@@ -1,0 +1,63 @@
+# Semantic parity check against a reference implementation (PCRE2).
+#
+# This workflow is deliberately separate from `functional-tests.yml`, which owns
+# functional gating. The differential suite does not verify "our spec";
+# it measures how far zcre's PCRE-flavoured semantics drift from the
+# reference implementation on a large generated corpus. Some constructs
+# are genuinely ambiguous across engines (nullable-loop captures are the
+# classic example), and zcre may legitimately choose a different reading
+# there, so a mismatch is a signal to look, not an automatic verdict.
+#
+# The oracle is pinned to a specific PCRE2 release. PCRE2 changes matching
+# behaviour between releases (new constructs, adjusted edge-case semantics,
+# formerly-invalid patterns becoming valid), so tracking "latest" would
+# silently change the yardstick and break comparability of results over
+# time. Bump `PCRE2_VERSION` deliberately, in its own PR, and review newly
+# surfaced mismatches when doing so.
+name: Differential Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tests/differential-tests/**"
+      - "build.zig"
+      - "build.zig.zon"
+      - ".github/workflows/differential-tests.yml"
+  pull_request:
+  workflow_dispatch:
+
+env:
+  # Pinned oracle version; see the comment at the top of this file.
+  PCRE2_VERSION: "10.45"
+
+jobs:
+  differential:
+    name: PCRE2 differential test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build PCRE2 ${{ env.PCRE2_VERSION }} from source
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential
+          curl -fsSL "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-${{ env.PCRE2_VERSION }}/pcre2-${{ env.PCRE2_VERSION }}.tar.gz" -o pcre2.tar.gz
+          tar xzf pcre2.tar.gz
+          cmake -S "pcre2-${{ env.PCRE2_VERSION }}" -B pcre2-build -DCMAKE_BUILD_TYPE=Release -DPCRE2_BUILD_PCRE2_8=ON -DPCRE2_BUILD_PCRE2_16=OFF -DPCRE2_BUILD_PCRE2_32=OFF -DPCRE2_BUILD_TESTS=OFF
+          cmake --build pcre2-build -j
+
+      - name: Build PCRE2 reference dumper
+        run: |
+          gcc -O2 -I"pcre2-${{ env.PCRE2_VERSION }}/src" -Ipcre2-build -o pcre2_dump tests/differential-tests/pcre2_dump.c -Lpcre2-build -Wl,-rpath,"$PWD/pcre2-build" -lpcre2-8
+
+      - name: Build zcre dumper
+        run: zig build dump -Doptimize=ReleaseSafe
+
+      - name: Run differential test
+        run: python3 tests/differential-tests/differential.py zig-out/bin/zcre-dump ./pcre2_dump

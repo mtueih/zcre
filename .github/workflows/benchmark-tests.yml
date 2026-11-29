@@ -1,6 +1,6 @@
 # Performance integration test (informational).
 
-# This workflow is separate from `ci.yml`, which owns functional testing
+# This workflow is separate from `test.yml`, which owns functional testing
 # (test suite + PCRE2 differential). Here there is no pass/fail threshold:
 # timings are never compared against CTRE to decide success, and cross-engine
 # data agreement is asserted by the functional tests, not here. The job only
@@ -11,7 +11,7 @@
 # `benchmark-results` markers in both README files, so the numbers shown in
 # the project introduction are always the latest CI-measured data.
 
-name: Benchmark
+name: Benchmark Tests
 
 on:
   push:
@@ -22,11 +22,10 @@ on:
     # rebuild the site with the fresh benchmark tables.
     paths:
       - "src/**"
-      - "bench/**"
-      - "tools/**"
+      - "tests/benchmark-tests/**"
       - "build.zig"
       - "build.zig.zon"
-      - ".github/workflows/benchmark.yml"
+      - ".github/workflows/benchmark-tests.yml"
   pull_request:
   workflow_dispatch:
   schedule:
@@ -55,7 +54,7 @@ jobs:
 
       - name: Build CTRE benchmark
         run: |
-          cmake -S bench -B build-ctre -DCMAKE_BUILD_TYPE=Release
+          cmake -S tests/benchmark -B build-ctre -DCMAKE_BUILD_TYPE=Release
           cmake --build build-ctre --config Release
 
       - name: Run benchmark comparison
@@ -69,7 +68,7 @@ jobs:
             CTRE_BIN=build-ctre/ctre-bench
           fi
           if command -v python3 >/dev/null 2>&1; then PY=python3; else PY=python; fi
-          "$PY" tools/bench_compare.py \
+          "$PY" tests/benchmark-tests/bench_compare.py \
             --zcre zig-out/bin/zcre-bench \
             --ctre "$CTRE_BIN" \
             --rounds 5 --repeats 3 \
@@ -98,7 +97,7 @@ jobs:
 
       - name: Refresh benchmark docs
         run: |
-          python3 tools/publish_benchmarks.py \
+          python3 tests/benchmark-tests/publish_benchmarks.py \
             --reports reports \
             --out docs/benchmark-results.md \
             --readme README.md \
