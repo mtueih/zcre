@@ -1,0 +1,26 @@
+---
+title: Benchmarks
+description: Live CI-measured performance comparison of zcre against CTRE.
+---
+
+import BenchmarkResults from '../../components/BenchmarkResults.astro';
+
+Performance claims in this project are **same-machine, paired comparisons
+against CTRE**: both engines run byte-for-byte identical workloads, and the
+tables below are generated from the latest CI run — one section per platform
+(Linux, macOS, Windows) × corpus density (dense/sparse) × result usage
+(boolean/captures).
+
+The benchmark workflow is informational: timings have no pass/fail
+threshold, and it never fails because zcre is slower or faster than CTRE.
+Correctness is verified separately by the functional CI (test suite + PCRE2
+differential test).
+
+Each scenario scans 1.5 million short lines (300,000 lines × 5 rounds);
+reported time is the best of repeated runs. Methodology and reproduction
+steps live in [`docs/benchmarks.md`](https://github.com/OWNER/zcre/blob/main/docs/benchmarks.md).
+
+<BenchmarkResults
+    emptyTitle="No CI results yet"
+    emptyNote="This table is refreshed automatically by the Benchmark workflow on every push to main. It will appear here after the first run."
+/>

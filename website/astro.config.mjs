@@ -1,0 +1,54 @@
+// zcre project website (Astro + Starlight).
+//
+// Deployed to Cloudflare Pages via the Cloudflare Git integration (no
+// deployment workflow): Cloudflare watches the repository and rebuilds on
+// every push. Configure the Pages project in the dashboard with root
+// directory `website`, build command `pnpm run build`, and output directory
+// `dist`, and set the `SITE` variable to the project's pages.dev domain.
+// Cloudflare Pages serves the site at the domain root, so `base` stays `/`.
+// Local defaults below are fine for `pnpm run dev`.
+const site = process.env.SITE ?? 'http://localhost:4321';
+const base = process.env.BASE_PATH ?? '/';
+
+// Replace OWNER with the repository owner after the first push (used for
+// the GitHub link and the edit links).
+const repoUrl = 'https://github.com/OWNER/zcre';
+
+import { defineConfig } from 'astro/config';
+import starlight from '@astrojs/starlight';
+
+export default defineConfig({
+  site,
+  base,
+  output: 'static',
+  integrations: [
+    starlight({
+      title: 'zcre',
+      description:
+        'Compile-time regular expressions for Zig — PCRE-flavoured syntax, byte-oriented matching, verified against PCRE2 and benchmarked against CTRE.',
+      defaultLocale: 'root',
+      locales: {
+        root: { label: 'English', lang: 'en' },
+        'zh-cn': { label: '简体中文', lang: 'zh-CN' },
+      },
+      logo: { src: './public/favicon.svg' },
+      social: [
+        { icon: 'github', label: 'GitHub', href: repoUrl },
+      ],
+      editLink: {
+        baseUrl: `${repoUrl}/edit/main/website/src/content`,
+      },
+      lastUpdated: true,
+      // Slug items pick up each locale's page title automatically, so one
+      // array serves both languages; per-locale ordering comes from the
+      // docs directory layout.
+      sidebar: [
+        { slug: 'getting-started' },
+        { slug: 'syntax' },
+        { slug: 'comparison' },
+        { slug: 'benchmarks' },
+        { slug: 'contributing' },
+      ],
+    }),
+  ],
+});

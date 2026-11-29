@@ -1,0 +1,145 @@
+---
+// Renders the CI-generated benchmark report (../docs/benchmark-results.md
+// at build time) as HTML tables. Shows a placeholder when the report has
+// not been generated yet (before the first Benchmark workflow run).
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+interface Row {
+    scenario: string;
+    zcre: string;
+    ctre: string;
+    ratio: string;
+}
+interface Section {
+    label: string;
+    caption: string;
+    rows: Row[];
+}
+
+interface Props {
+    emptyTitle: string;
+    emptyNote: string;
+}
+
+const { emptyTitle, emptyNote } = Astro.props;
+
+const candidates = [
+    resolve(process.cwd(), '../docs/benchmark-results.md'),
+    resolve(process.cwd(), 'docs/benchmark-results.md'),
+];
+const file = candidates.find((p) => existsSync(p));
+
+let generated = '';
+const sections: Section[] = [];
+if (file) {
+    let current: Section | null = null;
+    for (const raw of readFileSync(file, 'utf8').split('\n')) {
+        const line = raw.trim();
+        const heading = /^##\s+(.+)$/.exec(line);
+        if (heading) {
+            current = { label: heading[1], caption: '', rows: [] };
+            sections.push(current);
+            continue;
+        }
+        const gen = /^Generated:\s*(.+)$/.exec(line);
+        if (gen) generated = gen[1];
+        if (!current) continue;
+        const row =
+            /^\|\s*([^|]+?)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+(?:\.\d+)?)\s*\|$/.exec(
+                line,
+            );
+        if (row && row[1] !== 'scenario') {
+            current.rows.push({
+                scenario: row[1],
+                zcre: row[2],
+                ctre: row[3],
+                ratio: row[4],
+            });
+        }
+        const cap = /^(Best of .+)$/.exec(line);
+        if (cap) current.caption = cap[1];
+    }
+}
+
+const escape = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+---
+
+{
+    sections.length === 0 ? (
+        <div class="bench-empty">
+            <h3>{emptyTitle}</h3>
+            <p>{emptyNote}</p>
+        </div>
+    ) : (
+        <div class="bench-report">
+            {generated && <p class="bench-generated">Generated: {generated}</p>}
+            {sections.map((section) => (
+                <div class="bench-section">
+                    <h3>{escape(section.label)}</h3>
+                    <p class="bench-caption">{section.caption}</p>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>scenario</th>
+                                <th>zcre (ms)</th>
+                                <th>CTRE (ms)</th>
+                                <th>zcre / CTRE</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {section.rows.map((row) => (
+                                <tr>
+                                    <td>{escape(row.scenario)}</td>
+                                    <td>{row.zcre}</td>
+                                    <td>{row.ctre}</td>
+                                    <td>{row.ratio}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            ))}
+        </div>
+    )
+}
+
+<style>
+    .bench-empty {
+        border: 1px dashed var(--sl-color-gray-5);
+        border-radius: 0.5rem;
+        padding: 1rem 1.25rem;
+    }
+    .bench-generated {
+        color: var(--sl-color-gray-3);
+        font-size: 0.85rem;
+    }
+    .bench-caption {
+        color: var(--sl-color-gray-3);
+        font-size: 0.85rem;
+        margin-bottom: 0.25rem;
+    }
+    table {
+        border-collapse: collapse;
+        width: 100%;
+        margin-bottom: 1.5rem;
+    }
+    th,
+    td {
+        border: 1px solid var(--sl-color-gray-5);
+        padding: 0.35rem 0.75rem;
+        text-align: left;
+    }
+    th {
+        background: var(--sl-color-gray-6);
+    }
+    td:nth-child(2),
+    td:nth-child(3),
+    td:nth-child(4),
+    th:nth-child(2),
+    th:nth-child(3),
+    th:nth-child(4) {
+        text-align: right;
+    }
+</style>

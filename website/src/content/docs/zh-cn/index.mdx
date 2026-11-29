@@ -1,0 +1,38 @@
+---
+title: zcre
+description: >-
+  Zig 编译期正则表达式库。PCRE 风格语法、面向字节匹配、经 PCRE2 差分验证、
+  与 CTRE 成对基准对比。
+template: splash
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+Zig 编译期正则表达式库。传给 `zcre.regex` 的模式在 comptime 阶段完成解析
+与编译；对于只能在运行时确定的模式，则提供 `RuntimeRegex`。
+
+```zig
+const date = zcre.regex("(?<year>\\d{4})-(?<month>\\d{2})-(?<day>\\d{2})");
+if (date.search("released 2026-11-28")) |m| {
+    const year = m.named("year").?;
+}
+```
+
+<CardGrid>
+    <Card title="实用的 PCRE 语义">
+        普通模式由 Pike VM 以 leftmost-first 优先级执行；反向引用、原子组、
+        占有量词与可空循环使用有界回溯引擎。
+    </Card>
+    <Card title="经 PCRE2 差分验证">
+        9,104 组自动生成的差分对比——search 与 full 两种模式、逐个捕获
+        区间——每次推送都会在 CI 中运行。
+    </Card>
+    <Card title="与 CTRE 成对基准">
+        在 Linux、macOS、Windows CI 运行器上运行工作负载完全一致的成对
+        基准，实时结果发布在本站。
+    </Card>
+    <Card title="零运行时开销">
+        静态模式是零大小类型，所有程序数据保存在类型级常量中：不需要
+        分配器、不需要构造、也不需要析构。
+    </Card>
+</CardGrid>

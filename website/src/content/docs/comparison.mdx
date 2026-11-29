@@ -1,0 +1,36 @@
+---
+title: Comparison with CTRE
+description: Feature-by-feature comparison of zcre and CTRE.
+---
+
+zcre targets **overall capability for compile-time regular expressions**,
+with CTRE (v3.x) as the C++ reference point. The table below reflects
+documented CTRE capabilities and zcre's supported syntax; it is
+platform-independent and updated by hand when either project changes.
+
+✅ = supported · ⚠️ = partial · ❌ = not supported
+
+| Feature | zcre | CTRE |
+|---|:---:|:---:|
+| Compile-time pattern compilation | ✅ | ✅ |
+| Matching during comptime evaluation | ✅ | ✅ |
+| Runtime pattern compilation | ✅ | ❌ |
+| Numbered and named captures | ✅ | ✅ |
+| Look-ahead (positive/negative) | ✅ | ✅ |
+| Fixed-width look-behind (positive/negative) | ✅ | ❌ |
+| Back-references (numbered and named) | ✅ | ❌ |
+| Atomic groups `(?>...)` | ✅ | ✅ |
+| Possessive quantifiers (`*+`, `++`, `?+`) | ✅ | ✅ |
+| POSIX classes such as `[[:digit:]]` | ✅ | ❌ |
+| Inline flags `i` `m` `s` `x`, incl. scoped `(?i:...)` | ✅ | ⚠️ |
+| Replace-all with `$1` / `${name}` templates | ✅ | ❌ |
+| Iterator over all matches | ✅ | ❌ |
+| Unicode properties / grapheme clusters | ❌ (byte-oriented) | ⚠️ |
+
+Functional correctness is verified against PCRE2 with a differential suite
+(`tools/differential.py`): 9,104 generated comparisons across `search` and
+`full` modes, including look-around, back-references, and nullable-loop
+captures. It runs in CI on every push and can be reproduced locally.
+
+For performance, see [Benchmarks](../benchmarks/) — a live, CI-measured
+comparison against CTRE.

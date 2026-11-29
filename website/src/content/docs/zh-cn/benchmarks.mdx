@@ -1,0 +1,23 @@
+---
+title: 性能基准
+description: 由 CI 实时实测的 zcre 与 CTRE 性能对比。
+---
+
+import BenchmarkResults from '../../../components/BenchmarkResults.astro';
+
+本项目的性能结论是**同机、与 CTRE 成对比较**的结果：两个引擎运行逐字节
+一致的工作负载，下表由最近一次 CI 运行自动生成——每个平台（Linux、
+macOS、Windows）一节 × 语料密度（dense/sparse）× 结果用法
+（bool/captures）。
+
+基准工作流是信息性的：耗时没有通过/失败阈值，不会因为 zcre 比 CTRE 快或
+慢而失败。正确性由功能 CI（测试套件 + PCRE2 差分测试）单独保证。
+
+每个场景扫描 150 万行短文本（30 万行 × 5 轮）；耗时取多次运行的最优值。
+方法论与复现步骤见
+[`docs/benchmarks.md`](https://github.com/OWNER/zcre/blob/main/docs/benchmarks.md)。
+
+<BenchmarkResults
+    emptyTitle="暂无 CI 数据"
+    emptyNote="此表格由 Benchmark 工作流在每次推送到 main 后自动刷新，首次运行后即可在此看到。"
+/>
