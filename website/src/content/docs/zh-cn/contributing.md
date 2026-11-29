@@ -5,8 +5,8 @@ description: 如何搭建 zcre 开发环境，以及当前最需要人手的方�
 
 欢迎各种形式的贡献——缺陷报告、新语法、引擎优化、文档与平台测试。完整
 指南见
-[CONTRIBUTING.zh-CN.md](https://github.com/mtueih/zcre/blob/main/CONTRIBUTING.zh-CN.md)
-（[English](https://github.com/mtueih/zcre/blob/main/CONTRIBUTING.md)）。
+[CONTRIBUTING.zh-CN.md](https://github.com/mtueih/zcre/blob/main/.github/CONTRIBUTING.zh-CN.md)
+（[English](https://github.com/mtueih/zcre/blob/main/.github/CONTRIBUTING.md)）。
 
 ## 快速开始
 
@@ -21,16 +21,19 @@ PCRE2 开发文件（差分测试基准引擎）。
 
 ## 项目如何自我验证
 
-- **功能 CI**（`ci.yml`）：Linux/macOS/Windows 三平台的测试套件
-  （Debug 与 ReleaseFast），外加 PCRE2 差分作业——9,104 组自动生成对比，
-  目前 0 次不一致。这些必须通过。
-- **Benchmark 工作流**（`benchmark.yml`）：信息性的性能集成测试。没有
+- **功能测试 CI**（`functional-tests.yml`）：Linux/macOS/Windows 三平台的测试套件
+  （Debug 与 ReleaseFast），必须通过。
+- **差分测试工作流**（`differential-tests.yml`）：与锚定版本 PCRE2 基准
+  实现的 9,104 组自动生成对比，目前 0 次不一致。它度量与参考实现之间的
+  语义漂移，是校准信号而非硬性门槛——存在歧义的语法结构在各引擎间
+  可以合理地有不同解释。
+- **基准测试工作流**（`benchmark-tests.yml`）：信息性的性能集成测试。没有
   耗时阈值；不会因为 zcre 比 CTRE 快或慢而失败，只有跑不出数据才失败。
   推送到 `main` 后它会刷新本站的实时基准表格。
 
 ## 适合新手的贡献方向
 
-- 扩充差分覆盖（为 `tools/differential.py` 添加新模式族）
+- 扩充差分覆盖（为 `tests/differential-tests/differential.py` 添加新模式族）
 - 扩充基准场景（保持两侧引擎工作负载一致）
 - 文档与翻译
 - 路线图事项：Unicode 属性类、感知多字节的匹配、更多预过滤、增量匹配状态
