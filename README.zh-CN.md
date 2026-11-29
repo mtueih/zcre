@@ -1,0 +1,249 @@
+# zcre
+
+**zcre**（Zig Compile-time Regular Expressions）是一个面向字节、PCRE 风格的
+Zig 正则表达式库。传给 `zcre.regex` 的模式在 comptime 阶段完成解析与编译；
+编译结果既可以在运行时使用，也可以在 comptime 求值中使用。对于只能在运行时
+确定的模式，则提供 `RuntimeRegex`。
+
+<!-- 首次推送后，请把 `OWNER` 替换为实际的仓库所有者。 -->
+[![CI](https://github.com/OWNER/zcre/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/zcre/actions/workflows/ci.yml)
+[![Benchmark](https://github.com/OWNER/zcre/actions/workflows/benchmark.yml/badge.svg)](https://github.com/OWNER/zcre/actions/workflows/benchmark.yml)
+
+[English](README.md) | 简体中文
+
+## 为什么选择 zcre
+
+- **编译期编译，零运行时开销。** 静态模式是一个零大小类型的值，所有程序数据
+  都保存在类型级常量中：不需要分配器、不需要构造、也不需要析构。
+- **实用的 PCRE 语义。** 普通模式由 Pike VM 执行，保持 leftmost-first（Perl）
+  优先级语义；线性引擎无法表达的结构——反向引用、原子组、占有量词、可匹配
+  空串的无界循环——则回退到一个有界回溯引擎，并保持 PCRE 的捕获语义。
+- **以 PCRE2 为基准做差分验证。** 差分测试套件（`tools/differential.py`）在
+  数千个自动生成的模式、输入以及 `search`/`full` 两种模式下将 zcre 与 PCRE2
+  直接对比。当前套件共 **9,104 次对比，0 次不一致**，并且每次 CI 推送都会
+  重新运行。
+- **与 CTRE 成对基准测试。** `bench/` 中的成对基准让两个引擎在同一个进程布局
+  下运行完全相同的工作负载，并先校验双方命中数与校验和一致，再比较耗时。
+
+### 与 CTRE 的功能对比
+
+依据 CTRE v3.x 文档。✅ = 支持，⚠️ = 部分支持，❌ = 不支持。
+
+| 功能 | zcre | CTRE |
+|---|:---:|:---:|
+| 编译期模式编译 | ✅ | ✅ |
+| comptime 求值期间完成匹配 | ✅ | ✅ |
+| 运行期模式编译 | ✅ | ❌ |
+| 编号与命名捕获组 | ✅ | ✅ |
+| 前向环视（正/负向） | ✅ | ✅ |
+| 定宽后行环视（正/负向） | ✅ | ❌ |
+| 反向引用（编号与命名） | ✅ | ❌ |
+| 原子组 `(?>...)` | ✅ | ✅ |
+| 占有量词（`*+`、`++`、`?+`） | ✅ | ✅ |
+| POSIX 字符类，如 `[[:digit:]]` | ✅ | ❌ |
+| 内联旗标 `i` `m` `s` `x`，含作用域形式 `(?i:...)` | ✅ | ⚠️ |
+| 使用 `$1` / `${name}` 模板的全量替换 | ✅ | ❌ |
+| 遍历所有命中的迭代器 | ✅ | ❌ |
+| Unicode 属性 / 字素簇 | ❌（面向字节） | ⚠️ |
+
+## 性能基准
+
+性能数据是**由 CI 实时实测、与 CTRE 成对比较**得到的：
+[Benchmark 工作流](.github/workflows/benchmark.yml)会在 Linux、macOS、
+Windows 三种运行器上重新测量完整的场景矩阵——**平台 × 语料密度 × 结果
+用法**——并在每次推送到 `main` 后自动刷新下表。该工作流是信息性的：耗时
+没有通过/失败阈值，不会因为 zcre 比 CTRE 快或慢而判定失败；只有当基准
+程序完全跑不出数据时才会失败。正确性由功能 CI（测试套件 + PCRE2 差分
+测试）单独保证，与这里无关。
+
+<!-- benchmark-results:start -->
+
+**参考基线 —— Windows x64 开发机（静态预置数据；首次 Benchmark 运行后将被
+CI 数据替换）：**
+
+| 平台 | 场景 | zcre (ms) | CTRE (ms) | zcre / CTRE |
+|---|---|---:|---:|---:|
+| windows-x64 | bool-dense | 50 | 38 | 1.32 |
+| windows-x64 | captures-dense | 57 | 44 | 1.30 |
+| windows-x64 | bool-sparse | 69 | 65 | 1.06 |
+| windows-x64 | captures-sparse | 70 | 71 | 0.99 |
+
+<!-- benchmark-results:end -->
+
+每个场景扫描 150 万行短文本（30 万行 × 5 轮）；耗时取多次运行的最优值，
+且两个引擎扫描的语料逐字节一致。方法论、各平台报告与复现步骤见
+[docs/benchmarks.md](docs/benchmarks.md)；最近一次 CI 运行的完整报告保存在
+[docs/benchmark-results.md](docs/benchmark-results.md)。
+
+与此相对，上文中的**功能对比表**是平台无关的静态内容：它反映 zcre 支持的
+语法与 CTRE 文档声明的能力，只在任一方变化时手工更新。功能正确性不依赖
+CI 运行——它由差分测试套件确立，可随时用 `tools/differential.py` 在本地
+复现。
+
+## 项目官网
+
+官网基于 [Astro](https://astro.build) +
+[Starlight](https://starlight.astro.build) 构建，源码在 `website/`，通过
+Cloudflare 的 Git 集成部署到 **Cloudflare Pages**——没有部署工作流，
+Cloudflare 会在每次推送到 `main` 后自动重建。官网以英文与简体中文镜像
+本文档，其“性能基准”页面直接渲染 `docs/benchmark-results.md` 中的实时
+CI 表格，Benchmark 工作流发布新数据后站点会自动刷新。
+
+仪表板配置（Workers & Pages → Create → Pages → Connect to Git）：
+
+- 生产分支：`main`
+- 框架预设：Astro（或留空，使用下面手动设置）
+- 根目录：`website`
+- 构建命令：`pnpm run build`（Cloudflare 会自动识别 `pnpm-lock.yaml`；
+  如未识别，可设置 PNPM_VERSION 变量，如 `12`）
+- 输出目录：`dist`
+- 环境变量：`SITE` = 项目的 `*.pages.dev` 地址（Cloudflare Pages 在域名
+  根路径下服务站点，无需设置 base path）
+- Build watch paths（可选）：`website/**` 与 `docs/benchmark-results.md`，
+  避免无关提交触发重建
+
+本地开发：
+
+```text
+cd website
+pnpm install
+pnpm run dev
+```
+
+## 快速上手
+
+环境要求：Zig 0.17.0 或更新版本（已在 0.17.1 上测试）。zcre 是平台无关的
+Zig 代码；匹配面向字节。
+
+在 `build.zig.zon` 中添加依赖：
+
+```zig
+.dependencies = .{
+    .zcre = .{ .path = "../zcre" },
+},
+```
+
+然后在 `build.zig` 中引入模块：
+
+```zig
+const zcre = b.dependency("zcre", .{
+    .target = target,
+    .optimize = optimize,
+}).module("zcre");
+
+exe.root_module.addImport("zcre", zcre);
+```
+
+将 `../zcre` 替换为本地检出路径，或使用包 URL 与哈希值引用已发布的版本。
+
+### 编译期模式
+
+```zig
+const zcre = @import("zcre");
+
+pub fn main() void {
+    const date = zcre.regex("(?<year>\\d{4})-(?<month>\\d{2})-(?<day>\\d{2})");
+    if (date.search("released 2026-11-28")) |m| {
+        const year = m.named("year").?;
+        const whole_date = m.slice();
+        _ = year;
+        _ = whole_date;
+    }
+}
+```
+
+`regex` 返回一个零大小类型，其模式在 comptime 编译。需要设置编译选项时使用
+`regexWith(pattern, options)`。主要匹配方法：
+
+- `isMatch(input)` —— 模式是否在输入中出现
+- `search(input)` / `find(input)` —— 最左匹配与类型化捕获
+- `match(input)` —— 全输入匹配并返回类型化捕获
+- `findFrom(input, start)` / `findAt(input, start)` —— 从某字节偏移开始
+  搜索，或在某偏移处匹配
+- `findAll(input)` —— 迭代所有命中
+- `replaceAll(allocator, input, replacement)` —— 按 `$0`…`$9`、`${name}`、
+  `$$` 模板替换所有命中
+
+捕获组可通过 `m.get(1)`、`m.named("year")` 或 `m.capture(index)` 访问；结果
+还提供 `slice()`、`start()`、`end()` 与 `range()`。
+
+### 运行期模式
+
+```zig
+var re = try zcre.compileRuntime(allocator, "(?<word>\\w+)", .{});
+defer re.deinit();
+
+if (re.find("hello world")) |range| {
+    const text = range.slice("hello world");
+    _ = text;
+}
+```
+
+`RuntimeRegex` 在 arena 中持有编译数据，使用完必须 `deinit`。其 `match` 与
+`find` 返回字节区间；`matchCaptures` / `findCaptures` 可以填充调用方提供的
+`2 * (captureCount())` 大小的字节偏移数组。`compileRuntimeDiag` 在编译失败时
+还会给出诊断信息与模式内偏移。
+
+## 支持的语法
+
+- 字面量、`.`、字符类与区间、否定字符类，以及 `[[:digit:]]` 等 POSIX 字符类
+- 贪婪、懒惰与占有形式的 `*`、`+`、`?` 以及 `{m}`、`{m,n}`、`{m,}`
+- 编号捕获、非捕获组、交替分支，以及 `(?<name>...)` / `(?P<name>...)` 命名捕获
+- 编号反向引用（`\1`、`\g{1}`）与命名引用（`\k<name>`、`\g{name}`、
+  `(?P=name)`）
+- 正/负向前行环视；正/负向定宽后行环视
+- 原子组 `(?>...)`
+- 内联旗标 `i`、`m`、`s`、`x`，包括 `(?i:...)` 等作用域形式；`Options` 提供
+  同样的旗标
+- 锚点 `^`、`$`、`\A`、`\z`、`\Z`、`\G`，词边界 `\b` / `\B`
+- 简写类 `\d`、`\w`、`\s`、`\h`、`\v` 及其大写否定形式；引用字面量
+  `\Q...\E`；常用控制、十六进制、Unicode、八进制与换行转义，包括 `\R`
+
+字符类与简写类按字节工作。`\w` 与 `\b` 使用 ASCII 词字符。可以搜索 UTF-8
+文本，但 `.` 与字符类一次只消费一个字节；不支持 Unicode 属性与字素簇。
+后行环视必须是定宽字节。递归、子程序调用、条件表达式、callout、回溯控制
+动词等结构不受支持，会产生编译错误。
+
+`Options.max_instructions` 限制解析/编译展开规模，零表示使用默认上限。
+
+## 项目结构
+
+| 路径 | 内容 |
+|---|---|
+| `src/parser.zig` | 模式解析器，产出 AST |
+| `src/ast.zig` | AST arena 与节点定义 |
+| `src/compiler.zig` | AST → 程序编译器，首字节/必需字节元数据 |
+| `src/program.zig` | 程序表示（`View`、`FastRepeat`） |
+| `src/matcher.zig` | Pike VM（捕获版与布尔版） |
+| `src/backtrack.zig` | 有界回溯引擎 + 编译期展开快速路径 |
+| `src/static.zig` | 静态正则调度（短输入探测、预过滤） |
+| `src/runtime.zig` | 运行期编译的正则 |
+| `src/match.zig` | 类型化匹配结果 |
+| `src/root.zig` | 公共 API |
+| `src/tests.zig` | 测试套件入口 |
+| `src/dump.zig` | 差分测试使用的捕获导出器 |
+| `bench/` | 成对的 zcre / CTRE 基准程序 |
+| `tools/` | 差分测试与基准报告脚本 |
+
+## 开发
+
+```text
+zig build test                                   # 运行测试套件
+zig build -Doptimize=ReleaseFast bench           # 构建 zcre 基准程序
+zig build dump                                   # 构建差分测试导出器
+python tools/differential.py <zcre-dump> <pcre2-dump>
+python tools/bench_compare.py --zcre ... --ctre ... --rounds 5
+```
+
+环境配置、差分测试流程、基准协议与适合新人的议题见
+[CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md)。
+
+## 参与贡献
+
+欢迎各种形式的贡献——缺陷报告、新语法、引擎优化、文档与平台测试。
+请从 [CONTRIBUTING.md](CONTRIBUTING.md)
+（[简体中文](CONTRIBUTING.zh-CN.md)）开始。
+
+## 许可证
+
+zcre 以 MIT 许可证发布，详见 [LICENSE](LICENSE)。

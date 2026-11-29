@@ -1,0 +1,275 @@
+# zcre
+
+**zcre** (Zig Compile-time Regular Expressions) is a byte-oriented, PCRE-flavoured
+regular expression library for Zig. Patterns passed to `zcre.regex` are parsed and
+compiled entirely at comptime; the resulting expressions can match at runtime or
+during comptime evaluation. A `RuntimeRegex` is available for patterns that are
+only known at runtime.
+
+<!-- Replace `OWNER` with the repository owner after the first push. -->
+[![CI](https://github.com/OWNER/zcre/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/zcre/actions/workflows/ci.yml)
+[![Benchmark](https://github.com/OWNER/zcre/actions/workflows/benchmark.yml/badge.svg)](https://github.com/OWNER/zcre/actions/workflows/benchmark.yml)
+
+English | [简体中文](README.zh-CN.md)
+
+## Why zcre
+
+- **Compile-time compiled, zero runtime setup.** A pattern is a value of a
+  zero-sized type; all program data lives in type-level constants. No
+  allocator, no construction, no teardown for static patterns.
+- **Practical PCRE semantics.** Ordinary patterns run on a Pike VM with
+  leftmost-first (Perl) priority. Constructs a linear-time engine cannot
+  express — back-references, atomic groups, possessive quantifiers, nullable
+  unbounded repeats — fall back to a bounded backtracking engine with PCRE
+  capture semantics.
+- **Verified against PCRE2.** A differential suite
+  (`tools/differential.py`) compares zcre against PCRE2 on thousands of
+  generated patterns, inputs, and both `search` and `full` modes. The current
+  suite runs **9,104 comparisons with 0 mismatches**, and runs on every CI
+  push.
+- **Matched against CTRE.** Paired benchmarks (`bench/`) run identical
+  workloads in both engines on the same machine and verify that both agree on
+  match counts and checksums before comparing times.
+
+### Feature comparison with CTRE
+
+Based on the CTRE v3.x documentation. ✅ = supported, ⚠️ = partial,
+❌ = not supported.
+
+| Feature | zcre | CTRE |
+|---|:---:|:---:|
+| Compile-time pattern compilation | ✅ | ✅ |
+| Matching during comptime evaluation | ✅ | ✅ |
+| Runtime pattern compilation | ✅ | ❌ |
+| Numbered and named captures | ✅ | ✅ |
+| Look-ahead (positive/negative) | ✅ | ✅ |
+| Fixed-width look-behind (positive/negative) | ✅ | ❌ |
+| Back-references (numbered and named) | ✅ | ❌ |
+| Atomic groups `(?>...)` | ✅ | ✅ |
+| Possessive quantifiers (`*+`, `++`, `?+`) | ✅ | ✅ |
+| POSIX classes such as `[[:digit:]]` | ✅ | ❌ |
+| Inline flags `i` `m` `s` `x`, incl. scoped `(?i:...)` | ✅ | ⚠️ |
+| Replace-all with `$1` / `${name}` templates | ✅ | ❌ |
+| Iterator over all matches | ✅ | ❌ |
+| Unicode properties / grapheme clusters | ❌ (byte-oriented) | ⚠️ |
+
+## Benchmarks
+
+Performance is tracked as a **live, CI-measured comparison against CTRE**:
+the [Benchmark workflow](.github/workflows/benchmark.yml) re-measures the
+full scenario matrix — **platform × corpus density × result usage** — on
+Linux, macOS, and Windows runners, and rewrites the table below on every
+push to `main`. The benchmark workflow is informational: timings have no
+pass/fail threshold, and it never fails because zcre is slower or faster
+than CTRE; it only fails if a benchmark binary cannot run at all.
+Correctness is verified separately by the functional CI (test suite + PCRE2
+differential test), not here.
+
+<!-- benchmark-results:start -->
+
+**Reference baseline — Windows x64 dev machine (static pre-seed; replaced by
+CI data after the first Benchmark run):**
+
+| platform | scenario | zcre (ms) | CTRE (ms) | zcre / CTRE |
+|---|---|---:|---:|---:|
+| windows-x64 | bool-dense | 50 | 38 | 1.32 |
+| windows-x64 | captures-dense | 57 | 44 | 1.30 |
+| windows-x64 | bool-sparse | 69 | 65 | 1.06 |
+| windows-x64 | captures-sparse | 70 | 71 | 0.99 |
+
+<!-- benchmark-results:end -->
+
+Each scenario scans 1.5 million short lines (300,000 lines × 5 rounds);
+reported time is the best of repeated runs, and both engines must scan
+identical corpora. Methodology, per-platform reports, and reproduction
+steps: [docs/benchmarks.md](docs/benchmarks.md); the full latest CI report
+is kept in [docs/benchmark-results.md](docs/benchmark-results.md).
+
+By contrast, the **feature comparison** above is platform-independent and
+static: it reflects zcre's supported syntax and CTRE's documented
+capabilities, and is updated by hand when either changes. Functional
+correctness does not depend on CI runs — it is established by the
+differential suite and can be reproduced locally with
+`tools/differential.py`.
+
+## Website
+
+The project site is built with [Astro](https://astro.build) +
+[Starlight](https://starlight.astro.build) from `website/` and deployed to
+**Cloudflare Pages** through Cloudflare's Git integration — there is no
+deployment workflow; Cloudflare rebuilds the site on every push to `main`.
+It mirrors this documentation in English and Simplified Chinese, and its
+Benchmarks page renders the live CI tables from
+`docs/benchmark-results.md`, so it refreshes automatically whenever the
+Benchmark workflow publishes fresh numbers.
+
+Dashboard setup (Workers & Pages → Create → Pages → Connect to Git):
+
+- Production branch: `main`
+- Framework preset: Astro (or none, with the settings below)
+- Root directory: `website`
+- Build command: `pnpm run build` (Cloudflare detects `pnpm-lock.yaml`
+  automatically; otherwise set the PNPM_VERSION variable, e.g. `12`)
+- Build output directory: `dist`
+- Environment variable: `SITE` = the project's `*.pages.dev` URL
+  (Cloudflare Pages serves the site at the domain root, so no base path is
+  needed)
+- Build watch paths (optional): `website/**` and `docs/benchmark-results.md`
+  to avoid rebuilding on unrelated commits
+
+Local development:
+
+```text
+cd website
+pnpm install
+pnpm run dev
+```
+
+## Quick start
+
+Requirements: Zig 0.17.0 or newer (tested with 0.17.1). zcre is
+platform-independent Zig code; matching is byte-oriented.
+
+Add zcre as a dependency in your `build.zig.zon`:
+
+```zig
+.dependencies = .{
+    .zcre = .{ .path = "../zcre" },
+},
+```
+
+Then import its module from your `build.zig`:
+
+```zig
+const zcre = b.dependency("zcre", .{
+    .target = target,
+    .optimize = optimize,
+}).module("zcre");
+
+exe.root_module.addImport("zcre", zcre);
+```
+
+Replace `../zcre` with the path to this checkout, or use a package URL and
+hash for a published dependency.
+
+### Compile-time patterns
+
+```zig
+const zcre = @import("zcre");
+
+pub fn main() void {
+    const date = zcre.regex("(?<year>\\d{4})-(?<month>\\d{2})-(?<day>\\d{2})");
+    if (date.search("released 2026-11-28")) |m| {
+        const year = m.named("year").?;
+        const whole_date = m.slice();
+        _ = year;
+        _ = whole_date;
+    }
+}
+```
+
+`regex` returns a zero-sized type whose pattern is compiled at comptime. Use
+`regexWith(pattern, options)` to set compile options. The main matching
+methods are:
+
+- `isMatch(input)` — whether the pattern occurs anywhere
+- `search(input)` / `find(input)` — leftmost match and typed captures
+- `match(input)` — match the whole input and return typed captures
+- `findFrom(input, start)` / `findAt(input, start)` — search from or match at
+  a byte offset
+- `findAll(input)` — iterate over matches
+- `replaceAll(allocator, input, replacement)` — replace matches using `$0`…`$9`,
+  `${name}`, and `$$`
+
+Capture groups are available with `m.get(1)`, `m.named("year")`, or
+`m.capture(index)`. The result also provides `slice()`, `start()`, `end()`,
+and `range()`.
+
+### Runtime patterns
+
+```zig
+var re = try zcre.compileRuntime(allocator, "(?<word>\\w+)", .{});
+defer re.deinit();
+
+if (re.find("hello world")) |range| {
+    const text = range.slice("hello world");
+    _ = text;
+}
+```
+
+`RuntimeRegex` owns compiled data in an arena and must be deinitialized. Its
+`match` and `find` methods return byte ranges. Use `matchCaptures` or
+`findCaptures` to fill a caller-provided array of `2 * (captureCount())` byte
+offsets. `compileRuntimeDiag` also reports a diagnostic message and pattern
+offset when compilation fails.
+
+## Supported syntax
+
+- Literals, `.`, character classes and ranges, negated classes, and POSIX
+  classes such as `[[:digit:]]`
+- Greedy, lazy, and possessive `*`, `+`, `?`, and `{m}`, `{m,n}`, `{m,}`
+- Numbered captures, non-capturing groups, alternation, and named captures via
+  `(?<name>...)` or `(?P<name>...)`
+- Numbered back-references (`\1`, `\g{1}`) and named references
+  (`\k<name>`, `\g{name}`, `(?P=name)`)
+- Positive and negative look-ahead; positive and negative fixed-width
+  look-behind
+- Atomic groups `(?>...)`
+- Inline flags `i`, `m`, `s`, and `x`, including scoped forms such as
+  `(?i:...)`; `Options` provides the same flags
+- Anchors `^`, `$`, `\A`, `\z`, `\Z`, `\G`, and word boundaries `\b` / `\B`
+- Shorthand classes `\d`, `\w`, `\s`, `\h`, `\v` and their uppercase
+  negations; quoted literals `\Q...\E`; common control, hexadecimal, Unicode,
+  octal, and newline escapes including `\R`
+
+Character classes and shorthand classes operate on bytes. `\w` and `\b` use
+ASCII word characters. UTF-8 text can be searched, but a dot or character
+class consumes one byte at a time; Unicode properties and grapheme clusters
+are not available. Look-behind must have a fixed byte width. Constructs such
+as recursion, subroutine calls, conditionals, callouts, and backtracking
+control verbs are unsupported and produce a compile error.
+
+`Options.max_instructions` limits parser/compiler expansion. Zero selects the
+default limit.
+
+## Project layout
+
+| path | contents |
+|---|---|
+| `src/parser.zig` | pattern parser producing an AST |
+| `src/ast.zig` | AST arena and node definitions |
+| `src/compiler.zig` | AST → program compiler, first-byte/required-byte metadata |
+| `src/program.zig` | program representation (`View`, `FastRepeat`) |
+| `src/matcher.zig` | Pike VM (captures and boolean variants) |
+| `src/backtrack.zig` | bounded backtracking engine + compile-time expanded fast path |
+| `src/static.zig` | static regex dispatch (short-input probes, prefilters) |
+| `src/runtime.zig` | runtime-compiled regex |
+| `src/match.zig` | typed match results |
+| `src/root.zig` | public API |
+| `src/tests.zig` | test suite entry |
+| `src/dump.zig` | capture dumper used by the differential test |
+| `bench/` | paired zcre / CTRE benchmark binaries |
+| `tools/` | differential test and benchmark reporting scripts |
+
+## Development
+
+```text
+zig build test                                   # run the test suite
+zig build -Doptimize=ReleaseFast bench           # build the zcre benchmark binary
+zig build dump                                   # build the differential-test dumper
+python tools/differential.py <zcre-dump> <pcre2-dump>
+python tools/bench_compare.py --zcre ... --ctre ... --rounds 5
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for environment setup, the
+differential-testing workflow, benchmark protocol, and good first issues.
+
+## Contributing
+
+Contributions are welcome — bug reports, new syntax, engine optimizations,
+documentation, and platform testing all help. Start with
+[CONTRIBUTING.md](CONTRIBUTING.md) ([简体中文](CONTRIBUTING.zh-CN.md)).
+
+## License
+
+zcre is distributed under the MIT License. See [LICENSE](LICENSE).
