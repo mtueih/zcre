@@ -10,7 +10,7 @@ elapsed time per scenario, verifies that both engines agree on match counts
 and checksums, and prints a Markdown table.
 
 Usage:
-    python tools/bench_compare.py --zcre zig-out/bin/zcre-bench \
+    python tests/benchmark-tests/bench_compare.py --zcre zig-out/bin/zcre-bench \
         --ctre build-ctre/ctre-bench --rounds 5 [--label "Windows x64"]
 """
 

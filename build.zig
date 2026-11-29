@@ -10,33 +10,59 @@ pub fn build(b: *std.Build) void {
         .target = target,
     });
 
-    const test_module = b.createModule(.{
-        .root_source_file = b.path("src/tests.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    const test_binary = b.addTest(.{ .root_module = test_module });
-    const run_tests = b.addRunArtifact(test_binary);
-
     const test_step = b.step("test", "Run zcre tests");
-    test_step.dependOn(&run_tests.step);
-    b.default_step.dependOn(&run_tests.step);
 
-    // Capture dumper used by tools/differential.py against a PCRE2 reference
-    // dumper (tools/pcre2_dump.c).
-    const dump_module = b.createModule(.{
-        .root_source_file = b.path("src/dump.zig"),
+    // White-box unit tests, kept inline next to the code under test.
+    const unit_module = b.createModule(.{
+        .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
     });
+    const unit_tests = b.addTest(.{ .root_module = unit_module });
+    test_step.dependOn(&b.addRunArtifact(unit_tests).step);
+
+    // Black-box unit tests in tests/functional-tests/ consume the library through the
+    // public `zcre` module, exactly as package consumers do; they double as
+    // usage documentation.  The suite is split into several small executables
+    // instead of one: every test instantiates full comptime-compiled regexes,
+    // and a single unit containing all of them pushes the ReleaseFast compiler
+    // memory peak past what CI runners provide.  Smaller units keep every
+    // optimize mode testable.
+    const api_test_roots = [_][]const u8{
+        "tests/functional-tests/syntax.zig",
+        "tests/functional-tests/captures.zig",
+        "tests/functional-tests/nullable_parity.zig",
+        "tests/functional-tests/runtime.zig",
+    };
+    for (api_test_roots) |root| {
+        const test_module = b.createModule(.{
+            .root_source_file = b.path(root),
+            .target = target,
+            .optimize = optimize,
+        });
+        test_module.addImport("zcre", zcre_module);
+        const test_binary = b.addTest(.{ .root_module = test_module });
+        const run_tests = b.addRunArtifact(test_binary);
+        test_step.dependOn(&run_tests.step);
+        b.default_step.dependOn(&run_tests.step);
+    }
+
+    // Capture dumper used by tests/differential-tests/differential.py against a
+    // PCRE2 reference dumper (tests/differential-tests/pcre2_dump.c).
+    const dump_module = b.createModule(.{
+        .root_source_file = b.path("tests/differential-tests/dump.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    dump_module.addImport("zcre", zcre_module);
     const dump_binary = b.addExecutable(.{ .name = "zcre-dump", .root_module = dump_module });
     const install_dump = b.addInstallArtifact(dump_binary, .{});
     const dump_step = b.step("dump", "Build the capture dumper for the differential test");
     dump_step.dependOn(&install_dump.step);
 
-    // Benchmark binary; workload-matched against bench/ctre_bench.cpp.
+    // Benchmark binary; workload-matched against tests/benchmark-tests/ctre_bench.cpp.
     const bench_module = b.createModule(.{
-        .root_source_file = b.path("bench/bench.zig"),
+        .root_source_file = b.path("tests/benchmark-tests/bench.zig"),
         .target = target,
         .optimize = optimize,
     });

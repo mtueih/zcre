@@ -14,7 +14,7 @@
 //! zcre-bool-dense matches=1500000 checksum=43500000 elapsed_ms=39
 //! ```
 //!
-//! `tools/bench_compare.py` parses these lines, verifies that both engines
+//! `tests/benchmark-tests/bench_compare.py` parses these lines, verifies that both engines
 //! agree on matches/checksum, and prints a comparison table.
 //!
 //! Usage: `zcre-bench [rounds] [scenario]`

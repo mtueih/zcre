@@ -7,11 +7,13 @@ reference dumper, and reports any disagreement in match spans or capture
 spans.
 
 Usage:
-    python tools/differential.py <zcre-dump> <pcre2-dump>
+    python tests/differential-tests/differential.py <zcre-dump> <pcre2-dump>
 
-Build the two dumpers with:
+Build the two dumpers with a pinned PCRE2 release (CI pins 10.45 so
+results stay comparable across runs):
     zig build dump -Doptimize=ReleaseSafe     # -> zig-out/bin/zcre-dump
-    gcc -O2 -o pcre2_dump tools/pcre2_dump.c -lpcre2-8
+    cmake -S pcre2-10.45 -B pcre2-build -DPCRE2_BUILD_PCRE2_8=ON -DPCRE2_BUILD_PCRE2_16=OFF -DPCRE2_BUILD_PCRE2_32=OFF -DPCRE2_BUILD_TESTS=OFF
+    gcc -O2 -Ipcre2-10.45/src -Ipcre2-build -o pcre2_dump tests/differential-tests/pcre2_dump.c -Lpcre2-build -lpcre2-8
 
 Note: Python's `re` module is only used as a cheap pattern-validity filter;
 it is NOT the oracle. It disagrees with PCRE2 on deep nullable-loop capture

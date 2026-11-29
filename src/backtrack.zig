@@ -1113,3 +1113,58 @@ test "backrefs and atomic groups" {
         try run(allocator, atomic.view(), "aaa", 0, .full, &caps2),
     );
 }
+
+test "expanded fast path covers unrolled repeats" {
+    // Compiled program for `([0-9]{4,16})?A`, emitted by
+    // `zig build dump && zcre-dump --emit-view '([0-9]{4,16})?A'`.
+    // Kept as a literal so this white-box test can live next to the engine
+    // without importing the public API or the runtime compiler.
+    const prog_view: program.View = .{
+        .insts = &.{
+            .{ .op = .save, .x = 0, .y = 0 }, .{ .op = .split, .x = 2, .y = 32 }, .{ .op = .save, .x = 2, .y = 0 }, .{ .op = .class, .x = 0, .y = 0 }, .{ .op = .class, .x = 1, .y = 0 }, .{ .op = .class, .x = 2, .y = 0 },
+            .{ .op = .class, .x = 3, .y = 0 }, .{ .op = .split, .x = 8, .y = 31 }, .{ .op = .class, .x = 4, .y = 0 }, .{ .op = .split, .x = 10, .y = 31 }, .{ .op = .class, .x = 5, .y = 0 }, .{ .op = .split, .x = 12, .y = 31 },
+            .{ .op = .class, .x = 6, .y = 0 }, .{ .op = .split, .x = 14, .y = 31 }, .{ .op = .class, .x = 7, .y = 0 }, .{ .op = .split, .x = 16, .y = 31 }, .{ .op = .class, .x = 8, .y = 0 }, .{ .op = .split, .x = 18, .y = 31 },
+            .{ .op = .class, .x = 9, .y = 0 }, .{ .op = .split, .x = 20, .y = 31 }, .{ .op = .class, .x = 10, .y = 0 }, .{ .op = .split, .x = 22, .y = 31 }, .{ .op = .class, .x = 11, .y = 0 }, .{ .op = .split, .x = 24, .y = 31 },
+            .{ .op = .class, .x = 12, .y = 0 }, .{ .op = .split, .x = 26, .y = 31 }, .{ .op = .class, .x = 13, .y = 0 }, .{ .op = .split, .x = 28, .y = 31 }, .{ .op = .class, .x = 14, .y = 0 }, .{ .op = .split, .x = 30, .y = 31 },
+            .{ .op = .class, .x = 15, .y = 0 }, .{ .op = .save, .x = 3, .y = 0 }, .{ .op = .literal, .x = 65, .y = 0 }, .{ .op = .save, .x = 1, .y = 0 }, .{ .op = .match, .x = 0, .y = 0 },
+        },
+        .classes = &.{
+            .{ .first = 0, .count = 1, .negated = 0 }, .{ .first = 1, .count = 1, .negated = 0 }, .{ .first = 2, .count = 1, .negated = 0 }, .{ .first = 3, .count = 1, .negated = 0 }, .{ .first = 4, .count = 1, .negated = 0 }, .{ .first = 5, .count = 1, .negated = 0 },
+            .{ .first = 6, .count = 1, .negated = 0 }, .{ .first = 7, .count = 1, .negated = 0 }, .{ .first = 8, .count = 1, .negated = 0 }, .{ .first = 9, .count = 1, .negated = 0 }, .{ .first = 10, .count = 1, .negated = 0 }, .{ .first = 11, .count = 1, .negated = 0 },
+            .{ .first = 12, .count = 1, .negated = 0 }, .{ .first = 13, .count = 1, .negated = 0 }, .{ .first = 14, .count = 1, .negated = 0 }, .{ .first = 15, .count = 1, .negated = 0 },
+        },
+        .ranges = &.{
+            .{ .lo = 48, .hi = 57 }, .{ .lo = 48, .hi = 57 }, .{ .lo = 48, .hi = 57 }, .{ .lo = 48, .hi = 57 }, .{ .lo = 48, .hi = 57 }, .{ .lo = 48, .hi = 57 },
+            .{ .lo = 48, .hi = 57 }, .{ .lo = 48, .hi = 57 }, .{ .lo = 48, .hi = 57 }, .{ .lo = 48, .hi = 57 }, .{ .lo = 48, .hi = 57 }, .{ .lo = 48, .hi = 57 },
+            .{ .lo = 48, .hi = 57 }, .{ .lo = 48, .hi = 57 }, .{ .lo = 48, .hi = 57 }, .{ .lo = 48, .hi = 57 },
+        },
+        .subs = &.{},
+        .fast_repeats = &.{
+            .{ .start = 3, .end = 31, .atom_x = 0, .atom_y = 0, .min = 4, .max_plus1 = 17, .atom_kind = .class, .greedy = 1 },
+        },
+        .names = &.{},
+        .names_blob = "",
+        .prefix = "",
+        .meta = .{
+            .group_count = 1,
+            .min_width = 1,
+            .max_width = 17,
+            .prefix_icase = false,
+            .anchored_start = false,
+            .literal_only = false,
+            .look_depth = 0,
+            .has_backrefs = false,
+            .has_atomic = false,
+            .complex = false,
+            .mark_count = 0,
+            .main_end = 35,
+            .required_bytes = .{ 0, 2, 0, 0 },
+            .required_byte_filter = true,
+            .required_byte_single = true,
+            .required_byte = 65,
+            .first_bytes = .{ 287948901175001088, 2, 0, 0 },
+            .first_byte_filter = true,
+        },
+    };
+    try std.testing.expect(canExpand(prog_view));
+}

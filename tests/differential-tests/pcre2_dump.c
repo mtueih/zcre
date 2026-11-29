@@ -1,12 +1,12 @@
 // PCRE2 reference dumper.
 //
-// Mirrors the output format of `src/dump.zig` (the zcre capture dumper) so
+// Mirrors the output format of `tests/differential-tests/dump.zig` (the zcre capture dumper) so
 // the two can be diffed line by line:
 //
 //   usage: pcre2_dump <search|full> <pattern> <input>
 //   output: "OK <s0> <e0> <s1> <e1> ..." | "NO" | "ERR"
 //
-// Build: gcc -O2 -o pcre2_dump tools/pcre2_dump.c -lpcre2-8
+// Build: gcc -O2 -o pcre2_dump tests/differential-tests/pcre2_dump.c -lpcre2-8
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
 #include <stdio.h>
