@@ -9,11 +9,11 @@ reproduce them.
 | data | kind | platform dimension | source of truth |
 |---|---|---|---|
 | Feature comparison (README) | static | none — syntax support is platform-independent | zcre's supported syntax vs CTRE v3.x documentation; updated by hand |
-| Correctness (PCRE2 differential) | functional test | none — matching semantics are platform-independent | `tools/differential.py`, gated in the CI workflow |
-| Performance tables | live measurements | **yes — one report per CI runner OS** | the Benchmark workflow; refreshed on every push to `main` |
+| Correctness (PCRE2 differential) | functional test | none — matching semantics are platform-independent | `tests/differential-tests/differential.py`, gated in the CI workflow |
+| Performance tables | live measurements | **yes — one report per CI runner OS** | the Benchmark tests workflow; refreshed on every push to `main` |
 
 Performance tables are never static project content: they are produced by
-the [Benchmark workflow](../.github/workflows/benchmark.yml), which commits
+the [Benchmark tests workflow](../.github/workflows/benchmark-tests.yml), which commits
 `docs/benchmark-results.md` and rewrites the `benchmark-results` marker
 blocks in both README files. The only static numbers kept by hand are the
 pre-seeded dev-machine baseline in the README markers, which is clearly
@@ -56,14 +56,14 @@ labeled and disappears after the first CI run.
 
    ```text
    zig build -Doptimize=ReleaseFast -Dcpu=native bench
-   cmake -S bench -B build-ctre -DCMAKE_BUILD_TYPE=Release
+   cmake -S tests/benchmark -B build-ctre -DCMAKE_BUILD_TYPE=Release
    cmake --build build-ctre --config Release
    ```
 
 2. Run the comparison (best of N runs per scenario):
 
    ```text
-   python tools/bench_compare.py --zcre zig-out/bin/zcre-bench \
+   python tests/benchmark-tests/bench_compare.py --zcre zig-out/bin/zcre-bench \
        --ctre build-ctre/ctre-bench --rounds 5 --repeats 3 --label <env>
    ```
 
@@ -108,11 +108,11 @@ Reading the table:
   CTRE measured in the same session are the meaningful signal.
 
 CTRE version used by the benchmark harness: v3.11.0 (pinned in
-`bench/CMakeLists.txt`).
+`tests/benchmark-tests/CMakeLists.txt`).
 
 ## CI runs
 
-The Benchmark workflow runs on every push to `main`, on pull requests, and
+The Benchmark tests workflow runs on every push to `main`, on pull requests, and
 weekly, on three runner platforms. Each job writes its report to the job
 summary and uploads it as an artifact (`benchmark-<os>`); on `main` pushes a
 publish job aggregates the artifacts into `docs/benchmark-results.md` and

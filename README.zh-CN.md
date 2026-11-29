@@ -1,14 +1,21 @@
+<div align="right">
+
+[English](README.md) | **简体中文**
+
+</div>
+
 # zcre
+
 
 **zcre**（Zig Compile-time Regular Expressions）是一个面向字节、PCRE 风格的
 Zig 正则表达式库。传给 `zcre.regex` 的模式在 comptime 阶段完成解析与编译；
 编译结果既可以在运行时使用，也可以在 comptime 求值中使用。对于只能在运行时
 确定的模式，则提供 `RuntimeRegex`。
 
-[![CI](https://github.com/mtueih/zcre/actions/workflows/ci.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/ci.yml)
-[![Benchmark](https://github.com/mtueih/zcre/actions/workflows/benchmark.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/benchmark.yml)
+[![功能测试](https://github.com/mtueih/zcre/actions/workflows/functional-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/functional-tests.yml)
+[![差分测试](https://github.com/mtueih/zcre/actions/workflows/differential-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/differential-tests.yml)
+[![基准测试](https://github.com/mtueih/zcre/actions/workflows/benchmark-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/benchmark-tests.yml)
 
-[English](README.md) | 简体中文
 
 ## 为什么选择 zcre
 
@@ -17,11 +24,11 @@ Zig 正则表达式库。传给 `zcre.regex` 的模式在 comptime 阶段完成�
 - **实用的 PCRE 语义。** 普通模式由 Pike VM 执行，保持 leftmost-first（Perl）
   优先级语义；线性引擎无法表达的结构——反向引用、原子组、占有量词、可匹配
   空串的无界循环——则回退到一个有界回溯引擎，并保持 PCRE 的捕获语义。
-- **以 PCRE2 为基准做差分验证。** 差分测试套件（`tools/differential.py`）在
+- **以 PCRE2 为基准做差分验证。** 差分测试套件（`tests/differential-tests/differential.py`）在
   数千个自动生成的模式、输入以及 `search`/`full` 两种模式下将 zcre 与 PCRE2
   直接对比。当前套件共 **9,104 次对比，0 次不一致**，并且每次 CI 推送都会
   重新运行。
-- **与 CTRE 成对基准测试。** `bench/` 中的成对基准让两个引擎在同一个进程布局
+- **与 CTRE 成对基准测试。** `tests/benchmark-tests/` 中的成对基准让两个引擎在同一个进程布局
   下运行完全相同的工作负载，并先校验双方命中数与校验和一致，再比较耗时。
 
 ### 与 CTRE 的功能对比
@@ -48,7 +55,7 @@ Zig 正则表达式库。传给 `zcre.regex` 的模式在 comptime 阶段完成�
 ## 性能基准
 
 性能数据是**由 CI 实时实测、与 CTRE 成对比较**得到的：
-[Benchmark 工作流](.github/workflows/benchmark.yml)会在 Linux、macOS、
+[基准测试工作流](.github/workflows/benchmark-tests.yml)会在 Linux、macOS、
 Windows 三种运行器上重新测量完整的场景矩阵——**平台 × 语料密度 × 结果
 用法**——并在每次推送到 `main` 后自动刷新下表。该工作流是信息性的：耗时
 没有通过/失败阈值，不会因为 zcre 比 CTRE 快或慢而判定失败；只有当基准
@@ -76,7 +83,7 @@ CI 数据替换）：**
 
 与此相对，上文中的**功能对比表**是平台无关的静态内容：它反映 zcre 支持的
 语法与 CTRE 文档声明的能力，只在任一方变化时手工更新。功能正确性不依赖
-CI 运行——它由差分测试套件确立，可随时用 `tools/differential.py` 在本地
+CI 运行——它由差分测试套件确立，可随时用 `tests/differential-tests/differential.py` 在本地
 复现。
 
 ## 项目官网
@@ -86,7 +93,7 @@ CI 运行——它由差分测试套件确立，可随时用 `tools/differential
 Cloudflare 的 Git 集成部署到 **Cloudflare Pages**——没有部署工作流，
 Cloudflare 会在每次推送到 `main` 后自动重建。官网以英文与简体中文镜像
 本文档，其“性能基准”页面直接渲染 `docs/benchmark-results.md` 中的实时
-CI 表格，Benchmark 工作流发布新数据后站点会自动刷新。
+CI 表格，基准测试工作流发布新数据后站点会自动刷新。
 
 仪表板配置（Workers & Pages → Create → Pages → Connect to Git）：
 
@@ -219,10 +226,9 @@ if (re.find("hello world")) |range| {
 | `src/runtime.zig` | 运行期编译的正则 |
 | `src/match.zig` | 类型化匹配结果 |
 | `src/root.zig` | 公共 API |
-| `src/tests.zig` | 测试套件入口 |
-| `src/dump.zig` | 差分测试使用的捕获导出器 |
-| `bench/` | 成对的 zcre / CTRE 基准程序 |
-| `tools/` | 差分测试与基准报告脚本 |
+| `tests/*.zig` | 黑盒 API 测试套件，为控制编译内存而拆分 |
+| `tests/differential-tests/` | PCRE2 差分测试套件：语料生成器与捕获导出器 |
+| `tests/benchmark-tests/` | 成对的 zcre / CTRE 基准程序与报告脚本 |
 
 ## 开发
 
@@ -230,18 +236,18 @@ if (re.find("hello world")) |range| {
 zig build test                                   # 运行测试套件
 zig build -Doptimize=ReleaseFast bench           # 构建 zcre 基准程序
 zig build dump                                   # 构建差分测试导出器
-python tools/differential.py <zcre-dump> <pcre2-dump>
-python tools/bench_compare.py --zcre ... --ctre ... --rounds 5
+python tests/differential-tests/differential.py <zcre-dump> <pcre2-dump>
+python tests/benchmark-tests/bench_compare.py --zcre ... --ctre ... --rounds 5
 ```
 
 环境配置、差分测试流程、基准协议与适合新人的议题见
-[CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md)。
+[CONTRIBUTING.zh-CN.md](.github/CONTRIBUTING.zh-CN.md)。
 
 ## 参与贡献
 
 欢迎各种形式的贡献——缺陷报告、新语法、引擎优化、文档与平台测试。
-请从 [CONTRIBUTING.md](CONTRIBUTING.md)
-（[简体中文](CONTRIBUTING.zh-CN.md)）开始。
+请从 [CONTRIBUTING.md](.github/CONTRIBUTING.md)
+（[简体中文](.github/CONTRIBUTING.zh-CN.md)）开始。
 
 ## 许可证
 

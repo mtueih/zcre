@@ -1,4 +1,11 @@
+<div align="right">
+
+**English** | [简体中文](README.zh-CN.md)
+
+</div>
+
 # zcre
+
 
 **zcre** (Zig Compile-time Regular Expressions) is a byte-oriented, PCRE-flavoured
 regular expression library for Zig. Patterns passed to `zcre.regex` are parsed and
@@ -6,10 +13,10 @@ compiled entirely at comptime; the resulting expressions can match at runtime or
 during comptime evaluation. A `RuntimeRegex` is available for patterns that are
 only known at runtime.
 
-[![CI](https://github.com/mtueih/zcre/actions/workflows/ci.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/ci.yml)
-[![Benchmark](https://github.com/mtueih/zcre/actions/workflows/benchmark.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/benchmark.yml)
+[![Functional Tests](https://github.com/mtueih/zcre/actions/workflows/functional-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/functional-tests.yml)
+[![Differential Tests](https://github.com/mtueih/zcre/actions/workflows/differential-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/differential-tests.yml)
+[![Benchmark Tests](https://github.com/mtueih/zcre/actions/workflows/benchmark-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/benchmark-tests.yml)
 
-English | [简体中文](README.zh-CN.md)
 
 ## Why zcre
 
@@ -22,11 +29,11 @@ English | [简体中文](README.zh-CN.md)
   unbounded repeats — fall back to a bounded backtracking engine with PCRE
   capture semantics.
 - **Verified against PCRE2.** A differential suite
-  (`tools/differential.py`) compares zcre against PCRE2 on thousands of
+  (`tests/differential-tests/differential.py`) compares zcre against PCRE2 on thousands of
   generated patterns, inputs, and both `search` and `full` modes. The current
   suite runs **9,104 comparisons with 0 mismatches**, and runs on every CI
   push.
-- **Matched against CTRE.** Paired benchmarks (`bench/`) run identical
+- **Matched against CTRE.** Paired benchmarks (`tests/benchmark-tests/`) run identical
   workloads in both engines on the same machine and verify that both agree on
   match counts and checksums before comparing times.
 
@@ -55,7 +62,7 @@ Based on the CTRE v3.x documentation. ✅ = supported, ⚠️ = partial,
 ## Benchmarks
 
 Performance is tracked as a **live, CI-measured comparison against CTRE**:
-the [Benchmark workflow](.github/workflows/benchmark.yml) re-measures the
+the [Benchmark tests workflow](.github/workflows/benchmark-tests.yml) re-measures the
 full scenario matrix — **platform × corpus density × result usage** — on
 Linux, macOS, and Windows runners, and rewrites the table below on every
 push to `main`. The benchmark workflow is informational: timings have no
@@ -89,7 +96,7 @@ static: it reflects zcre's supported syntax and CTRE's documented
 capabilities, and is updated by hand when either changes. Functional
 correctness does not depend on CI runs — it is established by the
 differential suite and can be reproduced locally with
-`tools/differential.py`.
+`tests/differential-tests/differential.py`.
 
 ## Website
 
@@ -100,7 +107,7 @@ deployment workflow; Cloudflare rebuilds the site on every push to `main`.
 It mirrors this documentation in English and Simplified Chinese, and its
 Benchmarks page renders the live CI tables from
 `docs/benchmark-results.md`, so it refreshes automatically whenever the
-Benchmark workflow publishes fresh numbers.
+Benchmark tests workflow publishes fresh numbers.
 
 Dashboard setup (Workers & Pages → Create → Pages → Connect to Git):
 
@@ -245,10 +252,9 @@ default limit.
 | `src/runtime.zig` | runtime-compiled regex |
 | `src/match.zig` | typed match results |
 | `src/root.zig` | public API |
-| `src/tests.zig` | test suite entry |
-| `src/dump.zig` | capture dumper used by the differential test |
-| `bench/` | paired zcre / CTRE benchmark binaries |
-| `tools/` | differential test and benchmark reporting scripts |
+| `tests/*.zig` | black-box API test suite, split to bound compile memory |
+| `tests/differential-tests/` | PCRE2 differential suite: corpus generator, capture dumpers |
+| `tests/benchmark-tests/` | paired zcre / CTRE benchmark binaries and reporting scripts |
 
 ## Development
 
@@ -256,18 +262,18 @@ default limit.
 zig build test                                   # run the test suite
 zig build -Doptimize=ReleaseFast bench           # build the zcre benchmark binary
 zig build dump                                   # build the differential-test dumper
-python tools/differential.py <zcre-dump> <pcre2-dump>
-python tools/bench_compare.py --zcre ... --ctre ... --rounds 5
+python tests/differential-tests/differential.py <zcre-dump> <pcre2-dump>
+python tests/benchmark-tests/bench_compare.py --zcre ... --ctre ... --rounds 5
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for environment setup, the
+See [CONTRIBUTING.md](.github/CONTRIBUTING.md) for environment setup, the
 differential-testing workflow, benchmark protocol, and good first issues.
 
 ## Contributing
 
 Contributions are welcome — bug reports, new syntax, engine optimizations,
 documentation, and platform testing all help. Start with
-[CONTRIBUTING.md](CONTRIBUTING.md) ([简体中文](CONTRIBUTING.zh-CN.md)).
+[CONTRIBUTING.md](.github/CONTRIBUTING.md) ([简体中文](.github/CONTRIBUTING.zh-CN.md)).
 
 ## License
 

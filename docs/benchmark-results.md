@@ -1,6 +1,6 @@
 # Benchmark results
 
-> Refreshed automatically by the Benchmark workflow on every push to `main`.
+> Refreshed automatically by the Benchmark tests workflow on every push to `main`.
 > Pre-seeded below from the development machine baseline (Windows x64)
 > until the first CI run. Do not edit by hand.
 

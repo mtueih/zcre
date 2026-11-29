@@ -12,7 +12,7 @@ performance, and where help is most useful right now.
 - Any of Linux, macOS, or Windows; zcre is platform-independent Zig code
 - Optional, for the full verification toolchain:
   - A C++20 compiler (for the CTRE benchmark side) and CMake ≥ 3.16
-  - Python 3 (for `tools/differential.py` and `tools/bench_compare.py`)
+  - Python 3 (for `tests/differential-tests/differential.py` and `tests/benchmark-tests/bench_compare.py`)
   - PCRE2 development files (`libpcre2-dev`, or a local build) for the
     differential-test oracle
 
@@ -25,12 +25,14 @@ zig build dump          # build the capture dumper for the differential test
 zig build -Doptimize=ReleaseFast bench   # build the benchmark binary
 ```
 
-The test suite (`src/tests.zig`) covers parser, compiler, Pike VM, and
+The test suite (the `tests/functional-tests/*.zig` roots, wired into `build.zig`) covers
+parser, compiler, Pike VM, and
 backtracking-engine behaviour, comptime/runtime parity, capture regressions,
 and PCRE2-parity cases for nullable-loop captures.
 
 Please run `zig fmt` on anything you touch, and keep new code covered by
-tests in `src/tests.zig` (or a new test file wired into it).
+tests (add them to the matching `tests/functional-tests/*.zig` root, or create a new root
+wired into `build.zig`).
 
 ## Correctness: the PCRE2 differential test
 
@@ -40,7 +42,7 @@ The strongest correctness signal in this repo is the differential harness:
 
    ```text
    zig build dump -Doptimize=ReleaseSafe
-   gcc -O2 -o pcre2_dump tools/pcre2_dump.c
+   gcc -O2 -o pcre2_dump tests/differential-tests/pcre2_dump.c
    ```
 
    (On Windows, `-l pcre2-8` from an MSYS2/UCRT64 environment also works.)
@@ -48,7 +50,7 @@ The strongest correctness signal in this repo is the differential harness:
 2. Run the harness:
 
    ```text
-   python tools/differential.py zig-out/bin/zcre-dump ./pcre2_dump
+   python tests/differential-tests/differential.py zig-out/bin/zcre-dump ./pcre2_dump
    ```
 
 It generates a deterministic corpus (fixed seed) of patterns — including
@@ -66,9 +68,9 @@ which must fail with a compile error rather than silently mismatch.
 ## Performance: the paired benchmark protocol
 
 Performance claims in this repository must be same-machine, same-workload
-comparisons against CTRE. The paired binaries in `bench/` enforce this: both
+comparisons against CTRE. The paired binaries in `tests/benchmark-tests/` enforce this: both
 engines run identical corpora, patterns, and checksum accounting, and
-`tools/bench_compare.py` refuses to report a table if the two engines
+`tests/benchmark-tests/bench_compare.py` refuses to report a table if the two engines
 disagree on match counts or checksums.
 
 Scenario matrix: `{dense, sparse} × {bool, captures}`
@@ -83,14 +85,14 @@ Protocol rules:
 
    ```text
    zig build -Doptimize=ReleaseFast -Dcpu=native bench
-   cmake -S bench -B build-ctre -DCMAKE_BUILD_TYPE=Release
+   cmake -S tests/benchmark-tests -B build-ctre -DCMAKE_BUILD_TYPE=Release
    cmake --build build-ctre --config Release
    ```
 
 2. Compare best-of-N (N ≥ 3 runs per scenario; more is better):
 
    ```text
-   python tools/bench_compare.py --zcre zig-out/bin/zcre-bench \
+   python tests/benchmark-tests/bench_compare.py --zcre zig-out/bin/zcre-bench \
        --ctre build-ctre/ctre-bench --rounds 5 --repeats 3
    ```
 
@@ -101,11 +103,17 @@ Protocol rules:
 If your change regresses one scenario but improves another, say so explicitly
 in the PR.
 
-Note the split of responsibilities between the two workflows:
+Note the split of responsibilities between the workflows:
 
-- **CI workflow** (`ci.yml`) owns *functional* gating: the test suite on all
-  three platforms plus the PCRE2 differential job. These must pass.
-- **Benchmark workflow** (`benchmark.yml`) is an *informational* performance
+- **Functional tests workflow** (`functional-tests.yml`) owns *functional* gating: the test suite on all
+  three platforms. It must pass.
+- **Differential tests workflow** (`differential-tests.yml`) measures *semantic drift*
+  against a pinned PCRE2 oracle on a large generated corpus. It is a
+  calibration signal rather than a hard gate: some constructs are genuinely
+  ambiguous across engines, and a mismatch there is a prompt to review,
+  not an automatic verdict. The pinned PCRE2 version is bumped deliberately
+  in its own PR, since upstream releases change matching behaviour.
+- **Benchmark tests workflow** (`benchmark-tests.yml`) is an *informational* performance
   integration test: there is no timing threshold, and it never fails because
   zcre is slower or faster than CTRE. It only fails if a benchmark binary
   cannot run at all. On pushes to `main` it also refreshes
@@ -119,7 +127,7 @@ integration, which rebuilds on every push to `main`. To work on the site:
 
 ## Good first contributions
 
-- **More differential coverage.** Add pattern families to `tools/differential.py`
+- **More differential coverage.** Add pattern families to `tests/differential-tests/differential.py`
   (possessive/atomic edge cases, `\G`, `\R`, extended mode `(?x)`, …).
 - **More benchmark scenarios.** The matrix is intentionally small; useful
   additions include long-line corpora, non-ASCII byte content, anchored
@@ -138,8 +146,9 @@ integration, which rebuilds on every push to `main`. To work on the site:
 - Run `zig build test` and, for engine changes, the differential test before
   pushing.
 - For performance changes, include the benchmark table (see protocol above).
-- CI must pass: tests on all three platforms in Debug and ReleaseFast, plus
-  the PCRE2 differential job.
+- CI must pass: tests on all three platforms in Debug and ReleaseSafe.
+- For engine changes, review the differential run and explain any new
+  mismatch in the PR (semantic drift is acceptable when intentional).
 
 ## Reporting bugs
 
