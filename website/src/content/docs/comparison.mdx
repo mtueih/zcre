@@ -28,7 +28,7 @@ platform-independent and updated by hand when either project changes.
 | Unicode properties / grapheme clusters | ❌ (byte-oriented) | ⚠️ |
 
 Functional correctness is verified against PCRE2 with a differential suite
-(`tools/differential.py`): 9,104 generated comparisons across `search` and
+(`tests/differential-tests/differential.py`): 9,104 generated comparisons across `search` and
 `full` modes, including look-around, back-references, and nullable-loop
 captures. It runs in CI on every push and can be reproduced locally.
 

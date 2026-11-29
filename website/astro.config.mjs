@@ -42,6 +42,7 @@ export default defineConfig({
       // docs directory layout.
       sidebar: [
         { slug: 'getting-started' },
+        { slug: 'api' },
         { slug: 'syntax' },
         { slug: 'comparison' },
         { slug: 'benchmarks' },

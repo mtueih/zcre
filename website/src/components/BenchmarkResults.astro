@@ -1,7 +1,7 @@
 ---
 // Renders the CI-generated benchmark report (../docs/benchmark-results.md
 // at build time) as HTML tables. Shows a placeholder when the report has
-// not been generated yet (before the first Benchmark workflow run).
+// not been generated yet (before the first Benchmark tests workflow run).
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -79,6 +79,31 @@ const escape = (s: string) =>
                 <div class="bench-section">
                     <h3>{escape(section.label)}</h3>
                     <p class="bench-caption">{section.caption}</p>
+                    <div class="bench-chart" role="img"
+                        aria-label={`Bar chart of zcre vs CTRE timings for ${section.label}`}>
+                        {section.rows.map((row) => {
+                            const zms = Number(row.zcre);
+                            const cms = Number(row.ctre);
+                            const max = Math.max(...section.rows.flatMap((r) => [
+                                Number(r.zcre), Number(r.ctre),
+                            ]));
+                            return (
+                                <div class="bench-bars">
+                                    <span class="bench-bar-label">{escape(row.scenario)} (ms)</span>
+                                    <div class="bench-bar-pair">
+                                        <div class="bench-bar bench-bar-zcre"
+                                            style={`width: ${(zms / max) * 100}%`}>
+                                            <span>zcre {row.zcre}</span>
+                                        </div>
+                                        <div class="bench-bar bench-bar-ctre"
+                                            style={`width: ${(cms / max) * 100}%`}>
+                                            <span>CTRE {row.ctre}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
                     <table>
                         <thead>
                             <tr>
@@ -90,7 +115,7 @@ const escape = (s: string) =>
                         </thead>
                         <tbody>
                             {section.rows.map((row) => (
-                                <tr>
+                                <tr class={Number(row.ratio) <= 1 ? 'bench-faster' : undefined}>
                                     <td>{escape(row.scenario)}</td>
                                     <td>{row.zcre}</td>
                                     <td>{row.ctre}</td>
@@ -119,6 +144,55 @@ const escape = (s: string) =>
         color: var(--sl-color-gray-3);
         font-size: 0.85rem;
         margin-bottom: 0.25rem;
+    }
+    .bench-chart {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+        margin: 0.75rem 0 1.25rem;
+    }
+    .bench-bars {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+    .bench-bar-label {
+        flex: 0 0 9rem;
+        font-size: 0.85rem;
+        font-family: var(--sl-font-mono);
+        color: var(--sl-color-gray-3);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .bench-bar-pair {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+        min-width: 0;
+    }
+    .bench-bar {
+        height: 1.05rem;
+        min-width: 4.5rem;
+        border-radius: 0.25rem;
+        display: flex;
+        align-items: center;
+        padding-left: 0.5rem;
+        font-size: 0.72rem;
+        white-space: nowrap;
+    }
+    .bench-bar-zcre {
+        background: var(--sl-color-accent);
+        color: var(--sl-color-black);
+    }
+    .bench-bar-ctre {
+        background: var(--sl-color-gray-5);
+        color: var(--sl-color-white);
+    }
+    .bench-faster td:last-child {
+        color: var(--sl-color-green);
+        font-weight: 600;
     }
     table {
         border-collapse: collapse;

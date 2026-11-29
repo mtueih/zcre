@@ -77,3 +77,6 @@ if (re.find("hello world")) |range| {
 `RuntimeRegex` owns compiled data in an arena and must be deinitialized.
 `compileRuntimeDiag` reports a diagnostic message and pattern offset when
 compilation fails.
+
+For the complete list of functions, methods, and types, see the
+[API Reference](../api/).
