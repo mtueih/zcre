@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tools/**"
+      - "build.zig"
+      - "build.zig.zon"
+      - ".github/workflows/ci.yml"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, ${{ matrix.optimize }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        optimize: [Debug, ReleaseFast]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Run test suite
+        run: zig build test -Doptimize=${{ matrix.optimize }}
+
+      - name: Build library and tools
+        run: zig build -Doptimize=${{ matrix.optimize }}
+
+  differential:
+    name: PCRE2 differential test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Install PCRE2
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpcre2-dev
+
+      - name: Build PCRE2 reference dumper
+        run: gcc -O2 -o pcre2_dump tools/pcre2_dump.c
+
+      - name: Build zcre dumper
+        run: zig build dump -Doptimize=ReleaseSafe
+
+      - name: Run differential test
+        run: python3 tools/differential.py zig-out/bin/zcre-dump ./pcre2_dump

@@ -1,0 +1,115 @@
+# Performance integration test (informational).
+
+# This workflow is separate from `ci.yml`, which owns functional testing
+# (test suite + PCRE2 differential). Here there is no pass/fail threshold:
+# timings are never compared against CTRE to decide success, and cross-engine
+# data agreement is asserted by the functional tests, not here. The job only
+# fails if a benchmark binary cannot run, i.e. when no data can be produced.
+#
+# On pushes to `main`, a publish job aggregates the per-platform reports into
+# `docs/benchmark-results.md` and refreshes the tables between the
+# `benchmark-results` markers in both README files, so the numbers shown in
+# the project introduction are always the latest CI-measured data.
+
+name: Benchmark
+
+on:
+  push:
+    branches: [main]
+    # No `[skip ci]` is used on the publish commit: the commit only touches
+    # docs/README files, and these path filters keep the loop from
+    # re-triggering this workflow, while still letting Cloudflare Pages
+    # rebuild the site with the fresh benchmark tables.
+    paths:
+      - "src/**"
+      - "bench/**"
+      - "tools/**"
+      - "build.zig"
+      - "build.zig.zon"
+      - ".github/workflows/benchmark.yml"
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: write
+
+jobs:
+  benchmark:
+    name: benchmark (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build zcre benchmark
+        run: zig build -Doptimize=ReleaseFast -Dcpu=native bench
+
+      - name: Build CTRE benchmark
+        run: |
+          cmake -S bench -B build-ctre -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-ctre --config Release
+
+      - name: Run benchmark comparison
+        shell: bash
+        run: |
+          if [ -f build-ctre/Release/ctre-bench.exe ]; then
+            CTRE_BIN=build-ctre/Release/ctre-bench.exe
+          elif [ -f build-ctre/ctre-bench.exe ]; then
+            CTRE_BIN=build-ctre/ctre-bench.exe
+          else
+            CTRE_BIN=build-ctre/ctre-bench
+          fi
+          if command -v python3 >/dev/null 2>&1; then PY=python3; else PY=python; fi
+          "$PY" tools/bench_compare.py \
+            --zcre zig-out/bin/zcre-bench \
+            --ctre "$CTRE_BIN" \
+            --rounds 5 --repeats 3 \
+            --label "${{ matrix.os }}" \
+            | tee "bench-report-${{ matrix.os }}.md" | tee "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload benchmark report
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-${{ matrix.os }}
+          path: bench-report-${{ matrix.os }}.md
+
+  publish:
+    name: publish results
+    needs: benchmark
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: benchmark-*
+          merge-multiple: true
+          path: reports
+
+      - name: Refresh benchmark docs
+        run: |
+          python3 tools/publish_benchmarks.py \
+            --reports reports \
+            --out docs/benchmark-results.md \
+            --readme README.md \
+            --readme-zh README.zh-CN.md \
+            --generated "$(date -u +%Y-%m-%dT%H:%MZ)" \
+            --commit "$GITHUB_SHA"
+
+      - name: Commit refreshed results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/benchmark-results.md README.md README.zh-CN.md
+          git diff --cached --quiet || git commit -m "docs: refresh CI benchmark results"
+          git push
