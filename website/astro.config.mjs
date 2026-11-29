@@ -10,9 +10,7 @@
 const site = process.env.SITE ?? 'http://localhost:4321';
 const base = process.env.BASE_PATH ?? '/';
 
-// Replace OWNER with the repository owner after the first push (used for
-// the GitHub link and the edit links).
-const repoUrl = 'https://github.com/OWNER/zcre';
+const repoUrl = 'https://github.com/mtueih/zcre';
 
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
