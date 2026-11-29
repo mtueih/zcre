@@ -5,8 +5,8 @@ description: 如何搭建 zcre 开发环境，以及当前最需要人手的方�
 
 欢迎各种形式的贡献——缺陷报告、新语法、引擎优化、文档与平台测试。完整
 指南见
-[CONTRIBUTING.zh-CN.md](https://github.com/OWNER/zcre/blob/main/CONTRIBUTING.zh-CN.md)
-（[English](https://github.com/OWNER/zcre/blob/main/CONTRIBUTING.md)）。
+[CONTRIBUTING.zh-CN.md](https://github.com/mtueih/zcre/blob/main/CONTRIBUTING.zh-CN.md)
+（[English](https://github.com/mtueih/zcre/blob/main/CONTRIBUTING.md)）。
 
 ## 快速开始
 

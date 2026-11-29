@@ -5,8 +5,8 @@ description: How to set up zcre for development and where help is most useful.
 
 Contributions are welcome — bug reports, new syntax, engine optimizations,
 documentation, and platform testing all help. The full guide lives in
-[CONTRIBUTING.md](https://github.com/OWNER/zcre/blob/main/CONTRIBUTING.md)
-([简体中文](https://github.com/OWNER/zcre/blob/main/CONTRIBUTING.zh-CN.md)).
+[CONTRIBUTING.md](https://github.com/mtueih/zcre/blob/main/CONTRIBUTING.md)
+([简体中文](https://github.com/mtueih/zcre/blob/main/CONTRIBUTING.zh-CN.md)).
 
 ## Quick setup
 

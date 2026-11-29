@@ -5,9 +5,8 @@ Zig 正则表达式库。传给 `zcre.regex` 的模式在 comptime 阶段完成�
 编译结果既可以在运行时使用，也可以在 comptime 求值中使用。对于只能在运行时
 确定的模式，则提供 `RuntimeRegex`。
 
-<!-- 首次推送后，请把 `OWNER` 替换为实际的仓库所有者。 -->
-[![CI](https://github.com/OWNER/zcre/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/zcre/actions/workflows/ci.yml)
-[![Benchmark](https://github.com/OWNER/zcre/actions/workflows/benchmark.yml/badge.svg)](https://github.com/OWNER/zcre/actions/workflows/benchmark.yml)
+[![CI](https://github.com/mtueih/zcre/actions/workflows/ci.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/ci.yml)
+[![Benchmark](https://github.com/mtueih/zcre/actions/workflows/benchmark.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/benchmark.yml)
 
 [English](README.md) | 简体中文
 

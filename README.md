@@ -6,9 +6,8 @@ compiled entirely at comptime; the resulting expressions can match at runtime or
 during comptime evaluation. A `RuntimeRegex` is available for patterns that are
 only known at runtime.
 
-<!-- Replace `OWNER` with the repository owner after the first push. -->
-[![CI](https://github.com/OWNER/zcre/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/zcre/actions/workflows/ci.yml)
-[![Benchmark](https://github.com/OWNER/zcre/actions/workflows/benchmark.yml/badge.svg)](https://github.com/OWNER/zcre/actions/workflows/benchmark.yml)
+[![CI](https://github.com/mtueih/zcre/actions/workflows/ci.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/ci.yml)
+[![Benchmark](https://github.com/mtueih/zcre/actions/workflows/benchmark.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/benchmark.yml)
 
 English | [简体中文](README.zh-CN.md)
 
