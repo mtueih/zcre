@@ -31,13 +31,28 @@ if (date.search("released 2026-11-28")) |m| {
 }
 ```
 
-| | |
-|---|---|
-| 与 PCRE2 的差分对比数 | 9,104 |
-| 不一致次数 | 0 |
-| 基准平台 | 3（Linux · macOS · Windows） |
+<table class="site-stats">
+    <tbody>
+        <tr>
+            <td>与 PCRE2 的差分对比数</td>
+            <td>9,104</td>
+        </tr>
+        <tr>
+            <td>不一致次数</td>
+            <td>0</td>
+        </tr>
+        <tr>
+            <td>基准平台</td>
+            <td>3（Linux · macOS · Windows）</td>
+        </tr>
+    </tbody>
+</table>
 
 <CardGrid>
+    <Card title="从示例开始">
+        可直接套用的验证、命名捕获、遍历、替换、旗标与运行时模式示例，见
+        [实用示例](./cookbook/)。
+    </Card>
     <Card title="实用的 PCRE 语义">
         普通模式由 Pike VM 以 leftmost-first 优先级执行；反向引用、原子组、
         占有量词与可空循环使用有界回溯引擎。
@@ -49,6 +64,10 @@ if (date.search("released 2026-11-28")) |m| {
     <Card title="完整 API 参考">
         编译期 `Regex`、`RuntimeRegex`、带类型的匹配结果、选项与诊断——
         参见 [API 参考](./api/)。
+    </Card>
+    <Card title="可查阅的语法手册">
+        原子、量词、分组、环视、反向引用、锚点、旗标与限制，见
+        [语法参考](./syntax/)。
     </Card>
     <Card title="与 CTRE 成对基准">
         在 Linux、macOS、Windows CI 运行器上运行工作负载完全一致的成对

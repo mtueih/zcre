@@ -78,5 +78,7 @@ if (re.find("hello world")) |range| {
 `compileRuntimeDiag` reports a diagnostic message and pattern offset when
 compilation fails.
 
+For copy-ready common tasks, see the [Cookbook](../cookbook/).
+
 For the complete list of functions, methods, and types, see the
 [API Reference](../api/).

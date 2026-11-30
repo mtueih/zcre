@@ -33,6 +33,7 @@ export default defineConfig({
       social: [
         { icon: 'github', label: 'GitHub', href: repoUrl },
       ],
+      customCss: ['./src/styles/zcre.css'],
       editLink: {
         baseUrl: `${repoUrl}/edit/main/website/src/content`,
       },
@@ -45,8 +46,7 @@ export default defineConfig({
           label: 'Get started',
           items: [
             { slug: 'getting-started' },
-            { slug: 'comparison' },
-            { slug: 'benchmarks' },
+            { slug: 'cookbook' },
           ],
         },
         {
@@ -55,7 +55,11 @@ export default defineConfig({
         },
         {
           label: 'Project',
-          items: [{ slug: 'contributing' }],
+          items: [
+            { slug: 'comparison' },
+            { slug: 'benchmarks' },
+            { slug: 'contributing' },
+          ],
         },
       ],
     }),

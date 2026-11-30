@@ -75,4 +75,6 @@ if (re.find("hello world")) |range| {
 `RuntimeRegex` 在 arena 中持有编译数据，使用完必须 `deinit`。
 `compileRuntimeDiag` 在编译失败时给出诊断信息与模式内偏移。
 
+常见任务的可直接套用写法见[实用示例](../cookbook/)。
+
 完整的函数、方法与类型清单见 [API 参考](../api/)。

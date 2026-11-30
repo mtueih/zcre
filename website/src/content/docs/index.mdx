@@ -32,13 +32,29 @@ if (date.search("released 2026-11-28")) |m| {
 }
 ```
 
-| | |
-|---|---|
-| Differential comparisons vs PCRE2 | 9,104 |
-| Mismatches | 0 |
-| Benchmark platforms | 3 (Linux · macOS · Windows) |
+<table class="site-stats">
+    <tbody>
+        <tr>
+            <td>Differential comparisons vs PCRE2</td>
+            <td>9,104</td>
+        </tr>
+        <tr>
+            <td>Mismatches</td>
+            <td>0</td>
+        </tr>
+        <tr>
+            <td>Benchmark platforms</td>
+            <td>3 (Linux · macOS · Windows)</td>
+        </tr>
+    </tbody>
+</table>
 
 <CardGrid>
+    <Card title="Start with a recipe">
+        Copy-ready examples for validation, named captures, iteration,
+        replacement, flags, and runtime patterns — see
+        [Cookbook](./cookbook/).
+    </Card>
     <Card title="Practical PCRE semantics">
         Pike VM with leftmost-first priority for regular patterns; bounded
         backtracking for back-references, atomic groups, possessive
@@ -51,6 +67,10 @@ if (date.search("released 2026-11-28")) |m| {
     <Card title="Full API reference">
         Compile-time `Regex`, `RuntimeRegex`, typed matches, options, and
         diagnostics — see [API Reference](./api/).
+    </Card>
+    <Card title="Syntax you can look up">
+        Atoms, quantifiers, groups, look-around, back-references, anchors,
+        flags, and limitations — see [Syntax Reference](./syntax/).
     </Card>
     <Card title="Benchmarked against CTRE">
         Paired, workload-identical benchmarks on Linux, macOS, and Windows

@@ -33,6 +33,7 @@ pub fn build(b: *std.Build) void {
         "tests/functional-tests/captures.zig",
         "tests/functional-tests/nullable_parity.zig",
         "tests/functional-tests/runtime.zig",
+        "tests/functional-tests/cookbook.zig",
     };
     for (api_test_roots) |root| {
         const test_module = b.createModule(.{

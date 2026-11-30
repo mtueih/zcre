@@ -1,0 +1,63 @@
+:root {
+    --sl-color-accent-low: #3b2814;
+    --sl-color-accent: #f7a84a;
+    --sl-color-accent-high: #ffe0b7;
+    --sl-color-text-accent: #f7a84a;
+}
+
+:root[data-theme='light'] {
+    --sl-color-accent-low: #ffe5c4;
+    --sl-color-accent: #b95e0a;
+    --sl-color-accent-high: #6f3100;
+    --sl-color-text-accent: #9c4b00;
+}
+
+.site-stats {
+    border: 0;
+    border-collapse: separate;
+    border-spacing: 0.75rem;
+    margin: 2rem 0 2.5rem;
+    table-layout: fixed;
+    width: 100%;
+}
+
+.site-stats td {
+    background: var(--sl-color-gray-6);
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.65rem;
+    padding: 0.8rem 1rem;
+    text-align: center;
+}
+
+.site-stats td:first-child {
+    color: var(--sl-color-gray-2);
+    font-size: 0.85rem;
+}
+
+.site-stats td:last-child {
+    color: var(--sl-color-text-accent);
+    font-family: var(--sl-font-mono);
+    font-size: 1.1rem;
+    font-weight: 700;
+}
+
+.sl-markdown-content table {
+    display: block;
+    overflow-x: auto;
+    white-space: nowrap;
+}
+
+.sl-markdown-content table.site-stats {
+    display: table;
+    white-space: normal;
+}
+
+@media (max-width: 34rem) {
+    .site-stats {
+        border-spacing: 0.4rem;
+    }
+
+    .site-stats td {
+        display: block;
+    }
+}
