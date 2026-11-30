@@ -37,6 +37,9 @@ only known at runtime.
 - **Matched against CTRE.** Paired benchmarks (`tests/benchmark-tests/`) run identical
   workloads in both engines on the same machine and verify that both agree on
   match counts and checksums before comparing times.
+  [CTRE](https://github.com/hanickadot/compile-time-regular-expressions) is a
+  header-only C++20 compile-time regex library; the harness pins v3.11.0 (the
+  latest release) so results stay comparable.
 
 ### Feature comparison with CTRE
 
@@ -95,8 +98,8 @@ _Generated 2026-11-30T00:40Z · commit `f2daa149` · full report: [benchmark-res
 Each scenario scans 1.5 million short lines (300,000 lines × 5 rounds);
 reported time is the best of repeated runs, and both engines must scan
 identical corpora. Methodology, scenario matrix, and reproduction steps are
-documented on the website's Benchmarks page (see [Website](#website) below),
-which also renders the full latest per-platform CI tables.
+documented on the website's [Benchmarks](https://zcre.pages.dev/benchmarks/)
+page, which also renders the full latest per-platform CI tables.
 
 By contrast, the **feature comparison** above is platform-independent and
 static: it reflects zcre's supported syntax and CTRE's documented
@@ -109,8 +112,9 @@ differential suite and can be reproduced locally with
 
 The project site is built with [Astro](https://astro.build) +
 [Starlight](https://starlight.astro.build) from `website/` and deployed to
-**Cloudflare Pages** through Cloudflare's Git integration — there is no
-deployment workflow; Cloudflare rebuilds the site on every push to `main`.
+**Cloudflare Pages** at **[zcre.pages.dev](https://zcre.pages.dev)** through
+Cloudflare's Git integration — there is no deployment workflow; Cloudflare
+rebuilds the site on every push to `main`.
 It mirrors this documentation in English and Simplified Chinese, and its
 Benchmarks page renders the live CI tables from
 `website/data/benchmark-results.md`, so it refreshes automatically whenever the

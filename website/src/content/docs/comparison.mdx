@@ -3,8 +3,13 @@ title: Comparison with CTRE
 description: Feature-by-feature comparison of zcre and CTRE.
 ---
 
-zcre targets **overall capability for compile-time regular expressions**,
-with CTRE (v3.x) as the C++ reference point. The table below reflects
+[CTRE](https://github.com/hanickadot/compile-time-regular-expressions)
+is a header-only C++20 library for compile-time regular expressions with a
+PCRE-like syntax. It performs all parsing and optimization at compile time
+and is one of the best-known libraries in this space. zcre targets **overall
+capability for compile-time regular expressions**, with CTRE as the C++
+reference point. The benchmark harness pins **CTRE v3.11.0** (the latest
+release) so results stay comparable across runs. The table below reflects
 documented CTRE capabilities and zcre's supported syntax; it is
 platform-independent and updated by hand when either project changes.
 

@@ -32,6 +32,9 @@ Zig 正则表达式库。传给 `zcre.regex` 的模式在 comptime 阶段完成�
   <!-- differential-results:end -->
 - **与 CTRE 成对基准测试。** `tests/benchmark-tests/` 中的成对基准让两个引擎在同一个进程布局
   下运行完全相同的工作负载，并先校验双方命中数与校验和一致，再比较耗时。
+  [CTRE](https://github.com/hanickadot/compile-time-regular-expressions) 是
+  一个仅头文件的 C++20 编译期正则库；基准工具链锚定 v3.11.0（最新发行版），
+  保证结果跨运行可比。
 
 ### 与 CTRE 的功能对比
 
@@ -85,7 +88,7 @@ _Generated 2026-11-30T00:40Z · commit `f2daa149` · full report: [benchmark-res
 
 每个场景扫描 150 万行短文本（30 万行 × 5 轮）；耗时取多次运行的最优值，
 且两个引擎扫描的语料逐字节一致。方法论、场景矩阵与复现步骤见官网的
-"性能基准"页面（见下文[项目官网](#项目官网)），该页面同时渲染各平台
+[性能基准](https://zcre.pages.dev/benchmarks/)页面，该页面同时渲染各平台
 最近一次 CI 运行的完整表格。
 
 与此相对，上文中的**功能对比表**是平台无关的静态内容：它反映 zcre 支持的
@@ -97,7 +100,8 @@ CI 运行——它由差分测试套件确立，可随时用 `tests/differential
 
 官网基于 [Astro](https://astro.build) +
 [Starlight](https://starlight.astro.build) 构建，源码在 `website/`，通过
-Cloudflare 的 Git 集成部署到 **Cloudflare Pages**——没有部署工作流，
+Cloudflare 的 Git 集成部署到 **Cloudflare Pages**，地址为
+**[zcre.pages.dev](https://zcre.pages.dev)**——没有部署工作流，
 Cloudflare 会在每次推送到 `main` 后自动重建。官网以英文与简体中文镜像
 本文档，其“性能基准”页面直接渲染 `website/data/benchmark-results.md` 中的实时
 CI 表格，基准测试工作流发布新数据后站点会自动刷新。

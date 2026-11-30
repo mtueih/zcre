@@ -3,7 +3,11 @@ title: 与 CTRE 对比
 description: zcre 与 CTRE 的逐项功能对比。
 ---
 
-zcre 的目标是**编译期正则的整体能力**，并以 CTRE（v3.x）作为 C++ 侧参照。
+[CTRE](https://github.com/hanickadot/compile-time-regular-expressions)
+是一个仅头文件的 C++20 编译期正则表达式库，语法接近 PCRE。它在编译期
+完成解析与优化，是这一领域最知名的库之一。zcre 的目标是**编译期正则的
+整体能力**，并以 CTRE 作为 C++ 侧参照。基准测试工具链锚定 **CTRE
+v3.11.0**（最新发行版），保证结果跨运行可比。
 下表反映 CTRE 文档声明的能力与 zcre 支持的语法；它是平台无关的静态内容，
 只在任一方变化时手工更新。
 

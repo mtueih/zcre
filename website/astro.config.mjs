@@ -7,7 +7,7 @@
 // `dist`, and set the `SITE` variable to the project's pages.dev domain.
 // Cloudflare Pages serves the site at the domain root, so `base` stays `/`.
 // Local defaults below are fine for `pnpm run dev`.
-const site = process.env.SITE ?? 'http://localhost:4321';
+const site = process.env.SITE ?? 'https://zcre.pages.dev';
 const base = process.env.BASE_PATH ?? '/';
 
 const repoUrl = 'https://github.com/mtueih/zcre';
