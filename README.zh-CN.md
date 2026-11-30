@@ -77,9 +77,9 @@ CI 数据替换）：**
 <!-- benchmark-results:end -->
 
 每个场景扫描 150 万行短文本（30 万行 × 5 轮）；耗时取多次运行的最优值，
-且两个引擎扫描的语料逐字节一致。方法论、各平台报告与复现步骤见
-[docs/benchmarks.md](docs/benchmarks.md)；最近一次 CI 运行的完整报告保存在
-[docs/benchmark-results.md](docs/benchmark-results.md)。
+且两个引擎扫描的语料逐字节一致。方法论、场景矩阵与复现步骤见官网的
+"性能基准"页面（见下文[项目官网](#项目官网)），该页面同时渲染各平台
+最近一次 CI 运行的完整表格。
 
 与此相对，上文中的**功能对比表**是平台无关的静态内容：它反映 zcre 支持的
 语法与 CTRE 文档声明的能力，只在任一方变化时手工更新。功能正确性不依赖
@@ -92,7 +92,7 @@ CI 运行——它由差分测试套件确立，可随时用 `tests/differential
 [Starlight](https://starlight.astro.build) 构建，源码在 `website/`，通过
 Cloudflare 的 Git 集成部署到 **Cloudflare Pages**——没有部署工作流，
 Cloudflare 会在每次推送到 `main` 后自动重建。官网以英文与简体中文镜像
-本文档，其“性能基准”页面直接渲染 `docs/benchmark-results.md` 中的实时
+本文档，其“性能基准”页面直接渲染 `website/data/benchmark-results.md` 中的实时
 CI 表格，基准测试工作流发布新数据后站点会自动刷新。
 
 仪表板配置（Workers & Pages → Create → Pages → Connect to Git）：
@@ -105,7 +105,7 @@ CI 表格，基准测试工作流发布新数据后站点会自动刷新。
 - 输出目录：`dist`
 - 环境变量：`SITE` = 项目的 `*.pages.dev` 地址（Cloudflare Pages 在域名
   根路径下服务站点，无需设置 base path）
-- Build watch paths（可选）：`website/**` 与 `docs/benchmark-results.md`，
+- Build watch paths（可选）：`website/**`，
   避免无关提交触发重建
 
 本地开发：

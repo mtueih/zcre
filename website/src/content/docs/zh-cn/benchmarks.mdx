@@ -1,23 +1,86 @@
 ---
 title: 性能基准
-description: 由 CI 实时实测的 zcre 与 CTRE 性能对比。
+description: zcre 如何与 CTRE 进行对比测量——方法论、场景矩阵、复现步骤与 CI 实时结果。
 ---
 
 import BenchmarkResults from '../../../components/BenchmarkResults.astro';
 
-本项目的性能结论是**同机、与 CTRE 成对比较**的结果：两个引擎运行逐字节
-一致的工作负载，下表由最近一次 CI 运行自动生成——每个平台（Linux、
-macOS、Windows）一节 × 语料密度（dense/sparse）× 结果用法
-（bool/captures）。
+本项目的每一条性能结论都是**同机、与 CTRE 成对比较**的结果：两个引擎运行
+逐字节一致的工作负载，处于相同的进程布局。下方的实时表格由最近一次
+CI 运行自动生成——每个平台（Linux、macOS、Windows）一节。
 
-基准工作流是信息性的：耗时没有通过/失败阈值，不会因为 zcre 比 CTRE 快或
-慢而失败。正确性由功能 CI（测试套件 + PCRE2 差分测试）单独保证。
-
-每个场景扫描 150 万行短文本（30 万行 × 5 轮）；耗时取多次运行的最优值。
-方法论与复现步骤见
-[`docs/benchmarks.md`](https://github.com/mtueih/zcre/blob/main/docs/benchmarks.md)。
+## CI 实时结果
 
 <BenchmarkResults
     emptyTitle="暂无 CI 数据"
-    emptyNote="此表格由 基准测试工作流在每次推送到 main 后自动刷新，首次运行后即可在此看到。"
+    emptyNote="此表格由基准测试工作流在每次推送到 main 后自动刷新，首次运行后即可在此看到。"
 />
+
+## 场景矩阵
+
+| 场景 | 语料 | 结果用法 |
+|---|---|---|
+| `bool-dense` | 每行都匹配 | 仅 `isMatch` |
+| `captures-dense` | 每行都匹配 | `search` + 读取第 1 组 |
+| `bool-sparse` | 每 8 行匹配 1 行 | 仅 `isMatch` |
+| `captures-sparse` | 每 8 行匹配 1 行 | `search` + 读取第 1 组 |
+
+- 语料：30 万行短文本（29 字节 + `\n`），模式 `([0-9]{4,16})?A`
+- 一次运行 = 在语料上跑 5 轮 → 每个场景每轮扫描 150 万行
+- 计时只覆盖扫描循环（语料构建不在计时区间内）
+- 每个场景在独立进程中运行，场景顺序不会影响测量
+
+## 目标
+
+1. **每一条性能结论都是同机、成对比较。** zcre 与 CTRE 是两个独立
+   二进制，在同一台机器上、相同的进程布局中运行逐字节一致的工作负载。
+2. **矩阵覆盖有意义的坐标轴。** 平台（CI 运行器 OS）× 语料密度（dense
+   vs sparse）× 结果用法（布尔 vs 捕获）。密度决定哪个引擎与预过滤
+   路径占主导；结果用法决定热路径上捕获簿记的比重；平台捕捉不同编译器
+   与 CPU 之间的代码生成差异。
+3. **CI 在 Linux、macOS、Windows 运行器上追踪同一套协议**，这样回退会
+   体现为与同一作业中 CTRE 的比值变化——共享运行器的绝对耗时噪声很大，
+   比值则稳定得多。
+
+## 如何解读数字
+
+- **稀疏输入与 CTRE 持平**（比值 ≈ 1.0）。这是引擎的首字节候选探测、
+  必需字节预过滤以及编译期展开快速路径发挥作用的地方。
+- **密集输入目前约为 CTRE 的 1.3×。** 剩余差距集中在每次匹配热路径
+  上的捕获簿记；布尔侧的运行间噪声约为 ±5%，因此对个位数百分点的变化
+  要持怀疑态度，下结论前先重跑。
+- 绝对数值会随机器和运行次数变化；与同一会话中 CTRE 的比值才是有意义
+  的信号。请比较同一工作流在同一运行器镜像上的比值变化，不要跨运行器
+  代际比较。
+
+基准工具链使用的 CTRE 版本：v3.11.0（固定于
+[`tests/benchmark-tests/CMakeLists.txt`](https://github.com/mtueih/zcre/blob/main/tests/benchmark-tests/CMakeLists.txt)）。
+
+## 通过/失败策略
+
+基准测试工作流是**信息性的集成测试**：
+
+- 没有耗时阈值，也没有与 CTRE 的通过/失败比较。比 CTRE 快或慢都不会
+  让作业失败。
+- 跨引擎的匹配计数与校验和一致性由功能测试保证，不由基准保证。若基准
+  脚本观察到不一致，只会打印提示，不会失败。
+- 唯一的失败条件是基准二进制完全跑不起来——即完全产不出数据。
+
+## 本地复现
+
+1. 以原生代码生成构建两个引擎：
+
+   ```text
+   zig build -Doptimize=ReleaseFast -Dcpu=native bench
+   cmake -S tests/benchmark-tests -B build-ctre -DCMAKE_BUILD_TYPE=Release
+   cmake --build build-ctre --config Release
+   ```
+
+2. 运行对比（每个场景取 N 次运行的最优值）：
+
+   ```text
+   python tests/benchmark-tests/bench_compare.py --zcre zig-out/bin/zcre-bench \
+       --ctre build-ctre/ctre-bench --rounds 5 --repeats 3 --label <env>
+   ```
+
+3. 报告优化时，请附上表格、机器类别、操作系统以及使用的确切命令。

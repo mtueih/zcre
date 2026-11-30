@@ -1,10 +1,14 @@
+<div align="right">
+
+**English** | [简体中文](CONTRIBUTING.zh-CN.md)
+
+</div>
+
 # Contributing to zcre
 
 Thanks for your interest in improving zcre! This document explains how to set
 up a development environment, how the project verifies correctness and
 performance, and where help is most useful right now.
-
-[简体中文](CONTRIBUTING.zh-CN.md)
 
 ## Environment
 
@@ -117,7 +121,7 @@ Note the split of responsibilities between the workflows:
   integration test: there is no timing threshold, and it never fails because
   zcre is slower or faster than CTRE. It only fails if a benchmark binary
   cannot run at all. On pushes to `main` it also refreshes
-  `docs/benchmark-results.md` and the benchmark tables in both README files,
+  `website/data/benchmark-results.md` and the benchmark tables in both README files,
   so published performance data is always the latest CI-measured one.
 
 There is no website deployment workflow: the Astro/Starlight site in

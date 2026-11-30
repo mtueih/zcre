@@ -1,5 +1,5 @@
 ---
-// Renders the CI-generated benchmark report (../docs/benchmark-results.md
+// Renders the CI-generated benchmark report (website/data/benchmark-results.md
 // at build time) as HTML tables. Shows a placeholder when the report has
 // not been generated yet (before the first Benchmark tests workflow run).
 import { existsSync, readFileSync } from 'node:fs';
@@ -25,8 +25,8 @@ interface Props {
 const { emptyTitle, emptyNote } = Astro.props;
 
 const candidates = [
-    resolve(process.cwd(), '../docs/benchmark-results.md'),
-    resolve(process.cwd(), 'docs/benchmark-results.md'),
+    resolve(process.cwd(), 'data/benchmark-results.md'),
+    resolve(process.cwd(), 'website/data/benchmark-results.md'),
 ];
 const file = candidates.find((p) => existsSync(p));
 

@@ -7,7 +7,7 @@
 # fails if a benchmark binary cannot run, i.e. when no data can be produced.
 #
 # On pushes to `main`, a publish job aggregates the per-platform reports into
-# `docs/benchmark-results.md` and refreshes the tables between the
+# `website/data/benchmark-results.md` and refreshes the tables between the
 # `benchmark-results` markers in both README files, so the numbers shown in
 # the project introduction are always the latest CI-measured data.
 
@@ -54,7 +54,7 @@ jobs:
 
       - name: Build CTRE benchmark
         run: |
-          cmake -S tests/benchmark -B build-ctre -DCMAKE_BUILD_TYPE=Release
+          cmake -S tests/benchmark-tests -B build-ctre -DCMAKE_BUILD_TYPE=Release
           cmake --build build-ctre --config Release
 
       - name: Run benchmark comparison
@@ -99,7 +99,7 @@ jobs:
         run: |
           python3 tests/benchmark-tests/publish_benchmarks.py \
             --reports reports \
-            --out docs/benchmark-results.md \
+            --out website/data/benchmark-results.md \
             --readme README.md \
             --readme-zh README.zh-CN.md \
             --generated "$(date -u +%Y-%m-%dT%H:%MZ)" \
@@ -109,6 +109,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/benchmark-results.md README.md README.zh-CN.md
+          git add website/data/benchmark-results.md README.md README.zh-CN.md
           git diff --cached --quiet || git commit -m "docs: refresh CI benchmark results"
           git push

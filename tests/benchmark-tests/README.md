@@ -1,4 +1,4 @@
-# bench/
+# tests/benchmark-tests/
 
 Paired benchmark binaries for zcre and CTRE. Both programs run the same four
 scenarios (dense/sparse corpus × boolean/capturing search) over the same
@@ -6,7 +6,7 @@ corpus and print one result line per scenario. `tests/benchmark-tests/bench_comp
 both binaries, verifies they agree on match counts and checksums, and prints a
 comparison table.
 
-See `docs/benchmarks.md` for methodology and current results.
+See the website Benchmarks page (`website/src/content/docs/benchmarks.mdx`) for methodology and current results.
 
 - `bench.zig` — zcre side, built with `zig build -Doptimize=ReleaseFast bench`
 - `ctre_bench.cpp` + `CMakeLists.txt` — CTRE side; downloads CTRE v3.11.0 via

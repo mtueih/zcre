@@ -1,9 +1,13 @@
+<div align="right">
+
+[English](CONTRIBUTING.md) | **简体中文**
+
+</div>
+
 # 为 zcre 做贡献
 
 感谢你有兴趣改进 zcre！本文档说明如何搭建开发环境、本项目如何验证正确性与
 性能，以及当前最需要人手的方向。
-
-[English](CONTRIBUTING.md)
 
 ## 环境要求
 
@@ -105,7 +109,7 @@ comptime/运行期一致性、捕获回归，以及针对可空循环捕获的 P
   上游版本会改变匹配行为。
 - **基准测试工作流**（`benchmark-tests.yml`）是*信息性*的性能集成测试：没有
   耗时阈值，不会因为 zcre 比 CTRE 快或慢而失败；只有当基准程序完全跑不出
-  数据时才会失败。推送到 `main` 后，它还会刷新 `docs/benchmark-results.md`
+  数据时才会失败。推送到 `main` 后，它还会刷新 `website/data/benchmark-results.md`
   与两份 README 中的基准表格，保证项目介绍中的性能数据始终是最新一次
   CI 实测结果。
 

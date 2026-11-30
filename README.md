@@ -87,9 +87,9 @@ CI data after the first Benchmark run):**
 
 Each scenario scans 1.5 million short lines (300,000 lines × 5 rounds);
 reported time is the best of repeated runs, and both engines must scan
-identical corpora. Methodology, per-platform reports, and reproduction
-steps: [docs/benchmarks.md](docs/benchmarks.md); the full latest CI report
-is kept in [docs/benchmark-results.md](docs/benchmark-results.md).
+identical corpora. Methodology, scenario matrix, and reproduction steps are
+documented on the website's Benchmarks page (see [Website](#website) below),
+which also renders the full latest per-platform CI tables.
 
 By contrast, the **feature comparison** above is platform-independent and
 static: it reflects zcre's supported syntax and CTRE's documented
@@ -106,7 +106,7 @@ The project site is built with [Astro](https://astro.build) +
 deployment workflow; Cloudflare rebuilds the site on every push to `main`.
 It mirrors this documentation in English and Simplified Chinese, and its
 Benchmarks page renders the live CI tables from
-`docs/benchmark-results.md`, so it refreshes automatically whenever the
+`website/data/benchmark-results.md`, so it refreshes automatically whenever the
 Benchmark tests workflow publishes fresh numbers.
 
 Dashboard setup (Workers & Pages → Create → Pages → Connect to Git):
@@ -120,7 +120,7 @@ Dashboard setup (Workers & Pages → Create → Pages → Connect to Git):
 - Environment variable: `SITE` = the project's `*.pages.dev` URL
   (Cloudflare Pages serves the site at the domain root, so no base path is
   needed)
-- Build watch paths (optional): `website/**` and `docs/benchmark-results.md`
+- Build watch paths (optional): `website/**`
   to avoid rebuilding on unrelated commits
 
 Local development:

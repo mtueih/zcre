@@ -3,7 +3,7 @@
 
 The Benchmark tests workflow uploads one Markdown report per platform
 (`bench-report-<os>.md`). This script combines them into
-`docs/benchmark-results.md` and rewrites the block between the
+`website/data/benchmark-results.md` and rewrites the block between the
 
     <!-- benchmark-results:start -->
     ...
@@ -14,7 +14,7 @@ introduction are always the latest CI-measured data.
 
 Usage (from the publish job):
     python tests/benchmark-tests/publish_benchmarks.py --reports reports \
-        --out docs/benchmark-results.md \
+        --out website/data/benchmark-results.md \
         --readme README.md --readme-zh README.zh-CN.md \
         --generated 2026-11-29T03:00Z --commit <sha>
 """
@@ -91,7 +91,7 @@ def build_readme_block(reports, generated, commit):
     lines += [
         "",
         f"_Generated {generated} · commit `{commit[:8]}` · "
-        "full reports: [docs/benchmark-results.md](docs/benchmark-results.md)_",
+        "full report: [benchmark-results.md](website/data/benchmark-results.md)_",
     ]
     block = "\n".join(lines)
     return f"<!-- benchmark-results:start -->\n{block}\n<!-- benchmark-results:end -->"
