@@ -63,17 +63,22 @@ Windows 三种运行器上重新测量完整的场景矩阵——**平台 × 语
 测试）单独保证，与这里无关。
 
 <!-- benchmark-results:start -->
-
-**参考基线 —— Windows x64 开发机（静态预置数据；首次 Benchmark 运行后将被
-CI 数据替换）：**
-
-| 平台 | 场景 | zcre (ms) | CTRE (ms) | zcre / CTRE |
+| platform | scenario | zcre (ms) | CTRE (ms) | zcre / CTRE |
 |---|---|---:|---:|---:|
-| windows-x64 | bool-dense | 50 | 38 | 1.32 |
-| windows-x64 | captures-dense | 57 | 44 | 1.30 |
-| windows-x64 | bool-sparse | 69 | 65 | 1.06 |
-| windows-x64 | captures-sparse | 70 | 71 | 0.99 |
+| macos-latest | bool-dense | 76 | 70 | 1.09 |
+| macos-latest | captures-dense | 72 | 80 | 0.90 |
+| macos-latest | bool-sparse | 76 | 127 | 0.60 |
+| macos-latest | captures-sparse | 83 | 140 | 0.59 |
+| ubuntu-latest | bool-dense | 50 | 33 | 1.52 |
+| ubuntu-latest | captures-dense | 64 | 45 | 1.42 |
+| ubuntu-latest | bool-sparse | 70 | 70 | 1.00 |
+| ubuntu-latest | captures-sparse | 79 | 82 | 0.96 |
+| windows-latest | bool-dense | 40 | 48 | 0.83 |
+| windows-latest | captures-dense | 55 | 187 | 0.29 |
+| windows-latest | bool-sparse | 61 | 83 | 0.73 |
+| windows-latest | captures-sparse | 68 | 404 | 0.17 |
 
+_Generated 2026-11-30T00:40Z · commit `f2daa149` · full report: [benchmark-results.md](website/data/benchmark-results.md)_
 <!-- benchmark-results:end -->
 
 每个场景扫描 150 万行短文本（30 万行 × 5 轮）；耗时取多次运行的最优值，

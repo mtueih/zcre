@@ -72,17 +72,22 @@ Correctness is verified separately by the functional CI (test suite + PCRE2
 differential test), not here.
 
 <!-- benchmark-results:start -->
-
-**Reference baseline — Windows x64 dev machine (static pre-seed; replaced by
-CI data after the first Benchmark run):**
-
 | platform | scenario | zcre (ms) | CTRE (ms) | zcre / CTRE |
 |---|---|---:|---:|---:|
-| windows-x64 | bool-dense | 50 | 38 | 1.32 |
-| windows-x64 | captures-dense | 57 | 44 | 1.30 |
-| windows-x64 | bool-sparse | 69 | 65 | 1.06 |
-| windows-x64 | captures-sparse | 70 | 71 | 0.99 |
+| macos-latest | bool-dense | 76 | 70 | 1.09 |
+| macos-latest | captures-dense | 72 | 80 | 0.90 |
+| macos-latest | bool-sparse | 76 | 127 | 0.60 |
+| macos-latest | captures-sparse | 83 | 140 | 0.59 |
+| ubuntu-latest | bool-dense | 50 | 33 | 1.52 |
+| ubuntu-latest | captures-dense | 64 | 45 | 1.42 |
+| ubuntu-latest | bool-sparse | 70 | 70 | 1.00 |
+| ubuntu-latest | captures-sparse | 79 | 82 | 0.96 |
+| windows-latest | bool-dense | 40 | 48 | 0.83 |
+| windows-latest | captures-dense | 55 | 187 | 0.29 |
+| windows-latest | bool-sparse | 61 | 83 | 0.73 |
+| windows-latest | captures-sparse | 68 | 404 | 0.17 |
 
+_Generated 2026-11-30T00:40Z · commit `f2daa149` · full report: [benchmark-results.md](website/data/benchmark-results.md)_
 <!-- benchmark-results:end -->
 
 Each scenario scans 1.5 million short lines (300,000 lines × 5 rounds);
