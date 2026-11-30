@@ -20,6 +20,7 @@ it is NOT the oracle. It disagrees with PCRE2 on deep nullable-loop capture
 semantics and POSIX classes like [[:digit:]].
 """
 
+import json
 import os
 import random
 import re
@@ -86,11 +87,15 @@ inputs = [
 
 
 def main():
-    if len(sys.argv) < 3:
+    args = sys.argv[1:]
+    emit_results = "--emit-results" in args
+    if emit_results:
+        args.remove("--emit-results")
+    if len(args) < 2:
         print(__doc__)
         sys.exit(2)
-    zcre_exe = os.path.abspath(sys.argv[1])
-    pcre_exe = os.path.abspath(sys.argv[2])
+    zcre_exe = os.path.abspath(args[0])
+    pcre_exe = os.path.abspath(args[1])
 
     random.seed(12345)
     for _ in range(400):
@@ -120,12 +125,20 @@ def main():
                 total += 1
                 if expected != got:
                     fails += 1
-                    print("MISMATCH", mode, repr(pat), repr(s))
-                    print("  pcre =", expected)
-                    print("  zcre =", got)
+                    print("MISMATCH", mode, repr(pat), repr(s), file=sys.stderr)
+                    print("  pcre =", expected, file=sys.stderr)
+                    print("  zcre =", got, file=sys.stderr)
                     if fails >= 40:
-                        sys.exit(1)
-    print("total", total, "fails", fails)
+                        print("stopping after 40 mismatches", file=sys.stderr)
+                        break
+            if fails >= 40:
+                break
+        if fails >= 40:
+            break
+    if emit_results:
+        print(json.dumps({"total": total, "fails": fails}))
+    else:
+        print("total", total, "fails", fails)
     if fails:
         sys.exit(1)
 

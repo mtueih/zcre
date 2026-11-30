@@ -27,8 +27,9 @@ zcre 的目标是**编译期正则的整体能力**，并以 CTRE（v3.x）作�
 | Unicode 属性 / 字素簇 | ❌（面向字节） | ⚠️ |
 
 功能正确性通过差分测试套件（`tests/differential-tests/differential.py`）对照 PCRE2 验证：
-9,104 组自动生成的对比，覆盖 `search` 与 `full` 两种模式，包含环视、
-反向引用与可空循环捕获。CI 每次推送都会运行，本地也可复现。
+{/* differential-results:start */}
+9,104 组自动生成的对比，覆盖 `search` 与 `full` 两种模式，包含环视、反向引用与可空循环捕获。CI 每次推送都会运行，本地也可复现。目前与锚定版 PCRE2 基准为 **0 次不一致**。
+{/* differential-results:end */}
 
 性能数据见[性能基准](../benchmarks/)——由 CI 实时实测、与 CTRE 的成对
 对比。

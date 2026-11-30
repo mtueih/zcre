@@ -30,9 +30,10 @@ only known at runtime.
   capture semantics.
 - **Verified against PCRE2.** A differential suite
   (`tests/differential-tests/differential.py`) compares zcre against PCRE2 on thousands of
-  generated patterns, inputs, and both `search` and `full` modes. The current
-  suite runs **9,104 comparisons with 0 mismatches**, and runs on every CI
-  push.
+  generated patterns, inputs, and both `search` and `full` modes.
+      <!-- differential-results:start -->
+  The current suite runs **9,104 comparisons with 0 mismatches**, and runs on every CI push.
+  <!-- differential-results:end -->
 - **Matched against CTRE.** Paired benchmarks (`tests/benchmark-tests/`) run identical
   workloads in both engines on the same machine and verify that both agree on
   match counts and checksums before comparing times.
@@ -89,6 +90,7 @@ differential test), not here.
 
 _Generated 2026-11-30T00:40Z · commit `f2daa149` · full report: [benchmark-results.md](website/data/benchmark-results.md)_
 <!-- benchmark-results:end -->
+
 
 Each scenario scans 1.5 million short lines (300,000 lines × 5 rounds);
 reported time is the best of repeated runs, and both engines must scan

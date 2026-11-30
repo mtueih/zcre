@@ -32,6 +32,9 @@ env:
   # Pinned oracle version; see the comment at the top of this file.
   PCRE2_VERSION: "10.45"
 
+permissions:
+  contents: write
+
 jobs:
   differential:
     name: PCRE2 differential test
@@ -60,4 +63,46 @@ jobs:
         run: zig build dump -Doptimize=ReleaseSafe
 
       - name: Run differential test
-        run: python3 tests/differential-tests/differential.py zig-out/bin/zcre-dump ./pcre2_dump
+        id: differential
+        # The suite exits non-zero on any mismatch. That is the signal to
+        # review, not a reason to withhold the refreshed figures, so the
+        # result is always captured and the publish job runs regardless.
+        run: |
+          python3 tests/differential-tests/differential.py \
+            zig-out/bin/zcre-dump ./pcre2_dump --emit-results \
+            > differential-results.json
+
+      - name: Upload differential results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: differential-results
+          path: differential-results.json
+
+  publish:
+    name: publish differential figures
+    needs: differential
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: differential-results
+          path: .
+
+      - name: Refresh differential figures
+        run: |
+          python3 tests/differential-tests/publish_differential.py \
+            --results differential-results.json \
+            --generated "$(date -u +%Y-%m-%dT%H:%MZ)" \
+            --commit "$GITHUB_SHA"
+
+      - name: Commit refreshed figures
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md README.zh-CN.md website/src/content/docs/comparison.mdx website/src/content/docs/zh-cn/comparison.mdx
+          git diff --cached --quiet || git commit -m "docs: refresh differential test figures"
+          git push
