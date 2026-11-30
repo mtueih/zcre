@@ -72,20 +72,20 @@ Windows 三种运行器上重新测量完整的场景矩阵——**平台 × 语
 <!-- benchmark-results:start -->
 | platform | scenario | zcre (ms) | CTRE (ms) | zcre / CTRE |
 |---|---|---:|---:|---:|
-| macos-latest | bool-dense | 76 | 70 | 1.09 |
-| macos-latest | captures-dense | 72 | 80 | 0.90 |
-| macos-latest | bool-sparse | 76 | 127 | 0.60 |
-| macos-latest | captures-sparse | 83 | 140 | 0.59 |
-| ubuntu-latest | bool-dense | 50 | 33 | 1.52 |
-| ubuntu-latest | captures-dense | 64 | 45 | 1.42 |
-| ubuntu-latest | bool-sparse | 70 | 70 | 1.00 |
-| ubuntu-latest | captures-sparse | 79 | 82 | 0.96 |
-| windows-latest | bool-dense | 40 | 48 | 0.83 |
-| windows-latest | captures-dense | 55 | 187 | 0.29 |
-| windows-latest | bool-sparse | 61 | 83 | 0.73 |
-| windows-latest | captures-sparse | 68 | 404 | 0.17 |
+| macos-latest | bool-dense | 56 | 59 | 0.95 |
+| macos-latest | captures-dense | 59 | 65 | 0.91 |
+| macos-latest | bool-sparse | 69 | 104 | 0.66 |
+| macos-latest | captures-sparse | 72 | 125 | 0.58 |
+| ubuntu-latest | bool-dense | 51 | 34 | 1.50 |
+| ubuntu-latest | captures-dense | 64 | 46 | 1.39 |
+| ubuntu-latest | bool-sparse | 72 | 71 | 1.01 |
+| ubuntu-latest | captures-sparse | 80 | 83 | 0.96 |
+| windows-latest | bool-dense | 40 | 49 | 0.82 |
+| windows-latest | captures-dense | 56 | 188 | 0.30 |
+| windows-latest | bool-sparse | 61 | 85 | 0.72 |
+| windows-latest | captures-sparse | 69 | 404 | 0.17 |
 
-_Generated 2026-11-30T00:40Z · commit `f2daa149` · full report: [benchmark-results.md](website/data/benchmark-results.md)_
+_Generated 2026-11-30T03:05Z · commit `01b8c5c8` · full report: [benchmark-results.md](website/data/benchmark-results.md)_
 <!-- benchmark-results:end -->
 
 每个场景扫描 150 万行短文本（30 万行 × 5 轮）；耗时取多次运行的最优值，
