@@ -1,9 +1,22 @@
 ---
-title: zcre
+title: Compile-time regex for Zig
 description: >-
   Compile-time regular expressions for Zig. PCRE-flavoured syntax,
   byte-oriented matching, verified against PCRE2, benchmarked against CTRE.
 template: splash
+hero:
+    tagline: >
+        PCRE-flavoured syntax, byte-oriented matching, and zero runtime
+        setup — all parsing and compilation happen at comptime.
+    actions:
+        - text: Get started
+          link: ./getting-started/
+          icon: right-arrow
+          variant: primary
+        - text: View benchmarks
+          link: ./benchmarks/
+          icon: star
+          variant: secondary
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
@@ -18,6 +31,12 @@ if (date.search("released 2026-11-28")) |m| {
     const year = m.named("year").?;
 }
 ```
+
+| | |
+|---|---|
+| Differential comparisons vs PCRE2 | 9,104 |
+| Mismatches | 0 |
+| Benchmark platforms | 3 (Linux · macOS · Windows) |
 
 <CardGrid>
     <Card title="Practical PCRE semantics">

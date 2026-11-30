@@ -41,12 +41,22 @@ export default defineConfig({
       // array serves both languages; per-locale ordering comes from the
       // docs directory layout.
       sidebar: [
-        { slug: 'getting-started' },
-        { slug: 'api' },
-        { slug: 'syntax' },
-        { slug: 'comparison' },
-        { slug: 'benchmarks' },
-        { slug: 'contributing' },
+        {
+          label: 'Get started',
+          items: [
+            { slug: 'getting-started' },
+            { slug: 'comparison' },
+            { slug: 'benchmarks' },
+          ],
+        },
+        {
+          label: 'Reference',
+          items: [{ slug: 'syntax' }, { slug: 'api' }],
+        },
+        {
+          label: 'Project',
+          items: [{ slug: 'contributing' }],
+        },
       ],
     }),
   ],

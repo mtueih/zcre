@@ -6,6 +6,11 @@
 
 # zcre
 
+[![Functional Tests](https://github.com/mtueih/zcre/actions/workflows/functional-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/functional-tests.yml)
+[![Differential Tests](https://github.com/mtueih/zcre/actions/workflows/differential-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/differential-tests.yml)
+[![Benchmark Tests](https://github.com/mtueih/zcre/actions/workflows/benchmark-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/benchmark-tests.yml)
+
+
 
 **zcre** (Zig Compile-time Regular Expressions) is a byte-oriented, PCRE-flavoured
 regular expression library for Zig. Patterns passed to `zcre.regex` are parsed and
@@ -13,9 +18,6 @@ compiled entirely at comptime; the resulting expressions can match at runtime or
 during comptime evaluation. A `RuntimeRegex` is available for patterns that are
 only known at runtime.
 
-[![Functional Tests](https://github.com/mtueih/zcre/actions/workflows/functional-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/functional-tests.yml)
-[![Differential Tests](https://github.com/mtueih/zcre/actions/workflows/differential-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/differential-tests.yml)
-[![Benchmark Tests](https://github.com/mtueih/zcre/actions/workflows/benchmark-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/benchmark-tests.yml)
 
 
 ## Why zcre

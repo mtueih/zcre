@@ -6,15 +6,17 @@
 
 # zcre
 
+[![功能测试](https://github.com/mtueih/zcre/actions/workflows/functional-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/functional-tests.yml)
+[![差分测试](https://github.com/mtueih/zcre/actions/workflows/differential-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/differential-tests.yml)
+[![基准测试](https://github.com/mtueih/zcre/actions/workflows/benchmark-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/benchmark-tests.yml)
+
+
 
 **zcre**（Zig Compile-time Regular Expressions）是一个面向字节、PCRE 风格的
 Zig 正则表达式库。传给 `zcre.regex` 的模式在 comptime 阶段完成解析与编译；
 编译结果既可以在运行时使用，也可以在 comptime 求值中使用。对于只能在运行时
 确定的模式，则提供 `RuntimeRegex`。
 
-[![功能测试](https://github.com/mtueih/zcre/actions/workflows/functional-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/functional-tests.yml)
-[![差分测试](https://github.com/mtueih/zcre/actions/workflows/differential-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/differential-tests.yml)
-[![基准测试](https://github.com/mtueih/zcre/actions/workflows/benchmark-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/benchmark-tests.yml)
 
 
 ## 为什么选择 zcre
