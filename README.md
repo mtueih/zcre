@@ -33,7 +33,7 @@ only known at runtime.
 - **Verified against PCRE2.** A differential suite
   (`tests/differential-tests/differential.py`) compares zcre against PCRE2 on thousands of
   generated patterns, inputs, and both `search` and `full` modes.
-          <!-- differential-results:start -->
+            <!-- differential-results:start -->
   The current suite runs **9,104 comparisons with 0 mismatches**, and runs on every CI push.
   <!-- differential-results:end -->
 - **Matched against CTRE.** Paired benchmarks (`tests/benchmark-tests/`) run identical

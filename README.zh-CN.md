@@ -29,7 +29,7 @@ Zig 正则表达式库。传给 `zcre.regex` 的模式在 comptime 阶段完成�
 - **以 PCRE2 为基准做差分验证。** 差分测试套件（`tests/differential-tests/differential.py`）在
   数千个自动生成的模式、输入以及 `search`/`full` 两种模式下将 zcre 与 PCRE2
   直接对比。
-          <!-- differential-results:start -->
+            <!-- differential-results:start -->
   当前套件共 **9,104 次对比，0 次不一致**，并且每次 CI 推送都会重新运行。
   <!-- differential-results:end -->
 - **与 CTRE 成对基准测试。** `tests/benchmark-tests/` 中的成对基准让两个引擎在同一个进程布局
