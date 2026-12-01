@@ -12,7 +12,7 @@
 
 
 
-**zcre** (Zig Compile-time Regular Expressions) is a byte-oriented, PCRE-flavoured
+**zcre** (Zig Comptime Regular Expressions) is a byte-oriented, PCRE-flavoured
 regular expression library for Zig. Patterns passed to `zcre.regex` are parsed and
 compiled entirely at comptime; the resulting expressions can match at runtime or
 during comptime evaluation. A `RuntimeRegex` is available for patterns that are
@@ -43,6 +43,29 @@ only known at runtime.
   header-only C++20 compile-time regex library; the harness pins v3.11.0 (the
   latest release) so results stay comparable.
 
+### Design goals
+
+- **PCRE2 is the compatibility target.** zcre aims to support the full
+  PCRE2 pattern syntax and the same set of capabilities — matching, capture,
+  iteration, replacement. Anything outside the supported set fails loudly
+  (a compile error with an offset), never with silently divergent behavior.
+  The differential suite keeps this honest.
+- **PCRE2 is the reference for the API surface as well.** The methods zcre
+  offers mirror what PCRE2 provides — search, full match, capture
+  extraction, iteration, replacement. PCRE2 stays the reference for *which*
+  capabilities exist and how they behave; the concrete signatures and names
+  are chosen to fit Zig itself (no overloading means related variants get
+  distinct names; explicit allocators and caller-provided buffers replace
+  PCRE2's context objects).
+- **Compile-time first, runtime complete.** Compile-time and runtime
+  patterns share one parser, one compiler, and one pair of engines, so both
+  support exactly the same syntax — by construction, not by convention.
+  If a construct ever proves impractical to compile at comptime, the
+  runtime path may support it first; the
+  [compatibility page](https://zcre.pages.dev/compatibility/) records the
+  status of every PCRE2 construct and lists the compile-time vs runtime API
+  differences.
+
 ### Feature comparison with CTRE
 
 Based on the CTRE v3.x documentation. ✅ = supported, ⚠️ = partial,
@@ -63,7 +86,7 @@ Based on the CTRE v3.x documentation. ✅ = supported, ⚠️ = partial,
 | Inline flags `i` `m` `s` `x`, incl. scoped `(?i:...)` | ✅ | ⚠️ |
 | Replace-all with `$1` / `${name}` templates | ✅ | ❌ |
 | Iterator over all matches | ✅ | ❌ |
-| Unicode properties / grapheme clusters | ❌ (byte-oriented) | ⚠️ |
+| Unicode properties / grapheme clusters | ❌ (not yet) | ⚠️ |
 
 ## Benchmarks
 
@@ -219,7 +242,12 @@ if (re.find("hello world")) |range| {
 `RuntimeRegex` owns compiled data in an arena and must be deinitialized. Its
 `match` and `find` methods return byte ranges. Use `matchCaptures` or
 `findCaptures` to fill a caller-provided array of `2 * (captureCount())` byte
-offsets. `compileRuntimeDiag` also reports a diagnostic message and pattern
+offsets; they return `error.CapturesBufferTooSmall` when the buffer cannot
+hold every group, which is distinct from "no match" (`null`). Pass the filled
+slots to `re.captureView(input, caps)` for a null-safe view with named-group
+lookup, iterate matches with `findAllCaptures`, or replace every match with
+`replaceAll` (same `$0`…`$9`, `${name}`, `$$` template as the compile-time
+API). `compileRuntimeDiag` also reports a diagnostic message and pattern
 offset when compilation fails.
 
 ## Supported syntax
@@ -246,7 +274,10 @@ ASCII word characters. UTF-8 text can be searched, but a dot or character
 class consumes one byte at a time; Unicode properties and grapheme clusters
 are not available. Look-behind must have a fixed byte width. Constructs such
 as recursion, subroutine calls, conditionals, callouts, and backtracking
-control verbs are unsupported and produce a compile error.
+control verbs are unsupported and produce a compile error. The
+[compatibility page](https://zcre.pages.dev/compatibility/) states the
+target (full PCRE2 pattern syntax) and tracks the status of every PCRE2
+construct, plus the compile-time vs runtime API differences.
 
 `Options.max_instructions` limits parser/compiler expansion. Zero selects the
 default limit.

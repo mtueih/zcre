@@ -12,7 +12,7 @@
 
 
 
-**zcre**（Zig Compile-time Regular Expressions）是一个面向字节、PCRE 风格的
+**zcre**（Zig Comptime Regular Expressions）是一个面向字节、PCRE 风格的
 Zig 正则表达式库。传给 `zcre.regex` 的模式在 comptime 阶段完成解析与编译；
 编译结果既可以在运行时使用，也可以在 comptime 求值中使用。对于只能在运行时
 确定的模式，则提供 `RuntimeRegex`。
@@ -38,6 +38,22 @@ Zig 正则表达式库。传给 `zcre.regex` 的模式在 comptime 阶段完成�
   一个仅头文件的 C++20 编译期正则库；基准工具链锚定 v3.11.0（最新发行版），
   保证结果跨运行可比。
 
+### 设计目标
+
+- **PCRE2 是兼容性基准。** zcre 的目标是完整支持 PCRE2 的模式语法以及同等的
+  功能集——匹配、捕获、迭代、替换。任何不支持的构造都会响亮地失败（返回带
+  偏移量的编译错误），绝不产生行为上悄然的分歧。差分测试套件为此提供保障。
+- **API 设计同样以 PCRE2 为参考。** zcre 提供的方法集合对应 PCRE2 的能力
+  ——搜索、全匹配、捕获提取、迭代、替换。PCRE2 是*有哪些能力、行为如何*
+  的参考；具体的签名与命名则站在 Zig 语言的角度选择最合适的方案（例如
+  Zig 没有重载，相近的变体就使用不同的名字；显式分配器与调用者提供的
+  缓冲区取代 PCRE2 的 context 对象）。
+- **编译期优先，运行期补全。** 编译期与运行期模式共用同一个解析器、同一个
+  编译器和同一对引擎，因此两者支持的语法完全相同——这是结构性保证，而非
+  约定。若某个构造在 comptime 中确实难以实现，可以让运行期路径先行支持；
+  [兼容性页面](https://zcre.pages.dev/zh-cn/compatibility/)记录了每个
+  PCRE2 构造的支持状态，并罗列了编译期与运行期 API 的差异。
+
 ### 与 CTRE 的功能对比
 
 依据 CTRE v3.x 文档。✅ = 支持，⚠️ = 部分支持，❌ = 不支持。
@@ -57,7 +73,7 @@ Zig 正则表达式库。传给 `zcre.regex` 的模式在 comptime 阶段完成�
 | 内联旗标 `i` `m` `s` `x`，含作用域形式 `(?i:...)` | ✅ | ⚠️ |
 | 使用 `$1` / `${name}` 模板的全量替换 | ✅ | ❌ |
 | 遍历所有命中的迭代器 | ✅ | ❌ |
-| Unicode 属性 / 字素簇 | ❌（面向字节） | ⚠️ |
+| Unicode 属性 / 字素簇 | ❌（暂未支持） | ⚠️ |
 
 ## 性能基准
 
@@ -200,8 +216,12 @@ if (re.find("hello world")) |range| {
 
 `RuntimeRegex` 在 arena 中持有编译数据，使用完必须 `deinit`。其 `match` 与
 `find` 返回字节区间；`matchCaptures` / `findCaptures` 可以填充调用方提供的
-`2 * (captureCount())` 大小的字节偏移数组。`compileRuntimeDiag` 在编译失败时
-还会给出诊断信息与模式内偏移。
+`2 * (captureCount())` 大小的字节偏移数组；缓冲区装不下全部分组时返回
+`error.CapturesBufferTooSmall`，与"无匹配"（`null`）相区别。把填好的槽位
+交给 `re.captureView(input, caps)` 可获得支持具名分组、null 安全的视图；
+用 `findAllCaptures` 可在遍历匹配的同时拿到捕获组；`replaceAll` 则与编译期
+API 使用相同的 `$0`…`$9`、`${name}`、`$$` 替换模板。`compileRuntimeDiag`
+在编译失败时还会给出诊断信息与模式内偏移。
 
 ## 支持的语法
 
@@ -222,6 +242,9 @@ if (re.find("hello world")) |range| {
 文本，但 `.` 与字符类一次只消费一个字节；不支持 Unicode 属性与字素簇。
 后行环视必须是定宽字节。递归、子程序调用、条件表达式、callout、回溯控制
 动词等结构不受支持，会产生编译错误。
+[兼容性页面](https://zcre.pages.dev/zh-cn/compatibility/)阐述了目标
+（完整支持 PCRE2 模式语法），逐条记录了每个 PCRE2 构造的支持状态，并
+罗列了编译期与运行期 API 的差异。
 
 `Options.max_instructions` 限制解析/编译展开规模，零表示使用默认上限。
 

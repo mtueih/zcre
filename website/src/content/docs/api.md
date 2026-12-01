@@ -135,17 +135,45 @@ Matching methods mirror the compile-time API but return untyped results:
 | `search(input) ?Range` / `find(input) ?Range` | Leftmost match. |
 | `findFrom(input, start) ?Range` | Leftmost match at or after `start`. |
 | `findAt(input, start) ?Range` | Match exactly at `start`. |
-| `findCaptures(input, caps) ?Range` | Leftmost match, writing all capture spans into `caps`. |
-| `matchCaptures(input, caps) ?Range` | Full match with capture spans. |
-| `findCapturesFrom(input, start, caps) ?Range` | Like `findCaptures`, from `start`. |
+| `findCaptures(input, caps) MatchError!?Range` | Leftmost match, writing all capture spans into `caps`. |
+| `matchCaptures(input, caps) MatchError!?Range` | Full match with capture spans. |
+| `findCapturesFrom(input, start, caps) MatchError!?Range` | Like `findCaptures`, from `start`. |
 | `captureCount() usize` | Number of groups including group 0. |
 | `captureIndex(name) ?usize` / `captureName(group) ?[]const u8` | Name/number mapping. |
 | `findAll(input) Iter` | Iterator over successive matches (`?Range`). |
+| `findAllCaptures(input, caps) MatchError!CapturesIter` | Iterator over successive matches with capture spans (`?CaptureView`). |
+| `captureView(input, caps) CaptureView` | Null-safe view over capture slots (see below). |
+| `replaceAll(allocator, input, replacement) ![]u8` | Replace every match; `$0`–`$9`, `${name}`, `$$` in the template. |
 
 `caps` for the `*Captures` methods is a `[]usize` of
 `2 * captureCount()` entries: `caps[2*i]` and `caps[2*i+1]` are the start
-and end of group `i`. Up to 31 groups are handled with a stack buffer;
-larger patterns allocate from the scratch allocator.
+and end of group `i`. These methods return `error.CapturesBufferTooSmall`
+when the buffer cannot hold every group — this is distinct from "no
+match", which is reported as `null`.
+
+### `CaptureView`
+
+An untyped, null-safe view over capture slots — the runtime counterpart
+of `Match`. Raw capture slots use an internal sentinel for groups that
+did not participate in the match; `CaptureView` translates those to
+`null` and resolves named groups:
+
+| Method | Description |
+|---|---|
+| `slice() []const u8` / `range() Range` | The whole match (group 0). |
+| `start() usize` / `end() usize` | Byte offsets of the whole match. |
+| `capture(index) ?[]const u8` | Group `index`; `null` for unset or out-of-range groups. |
+| `named(name) ?[]const u8` / `namedRuntime(name) ?[]const u8` | Named group. |
+| `captureCount() usize` | Number of groups including group 0. |
+
+```zig
+var caps: [6]usize = undefined;
+if (try re.findCaptures(input, &caps)) |range| {
+    const view = re.captureView(input, &caps);
+    const word = view.named("word").?;
+    _ = range;
+}
+```
 
 ### `Range`
 

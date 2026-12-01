@@ -23,7 +23,7 @@ export default defineConfig({
     starlight({
       title: 'zcre',
       description:
-        'Compile-time regular expressions for Zig — PCRE-flavoured syntax, byte-oriented matching, verified against PCRE2 and benchmarked against CTRE.',
+        'Comptime regular expressions for Zig — PCRE-flavoured syntax, byte-oriented matching, verified against PCRE2 and benchmarked against CTRE.',
       defaultLocale: 'root',
       locales: {
         root: { label: 'English', lang: 'en' },
@@ -51,7 +51,7 @@ export default defineConfig({
         },
         {
           label: 'Reference',
-          items: [{ slug: 'syntax' }, { slug: 'api' }],
+          items: [{ slug: 'syntax' }, { slug: 'api' }, { slug: 'compatibility' }],
         },
         {
           label: 'Project',

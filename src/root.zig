@@ -1,4 +1,4 @@
-//! zcre — Zig Compile-time Regular Expressions.
+//! zcre — Zig Comptime Regular Expressions.
 //!
 //! A byte-oriented, PCRE-flavoured regular expression engine whose patterns
 //! can be parsed and compiled by Zig's comptime interpreter:
@@ -33,6 +33,8 @@ pub const Diagnostic = compiler.Diagnostic;
 pub const CompileError = compiler.Error;
 pub const Range = match_mod.Range;
 pub const Match = match_mod.Match;
+pub const CaptureView = match_mod.CaptureView;
+pub const MatchError = match_mod.MatchError;
 pub const RuntimeRegex = runtime.RuntimeRegex;
 
 /// Compile a pattern at compile time.  The resulting value is zero-sized;

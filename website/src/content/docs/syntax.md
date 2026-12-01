@@ -122,6 +122,8 @@ complexity, not results.
   Unicode properties and grapheme clusters are not available.
 - Look-behind must have a fixed byte width.
 - Recursion, subroutine calls, conditionals, callouts, and backtracking
-  control verbs are unsupported and produce a compile error.
+  control verbs are unsupported and produce a compile error; the
+  [compatibility page](/compatibility/) tracks the status of every PCRE2
+  construct.
 - `Options.max_instructions` limits parser/compiler expansion; zero selects
   the default limit.

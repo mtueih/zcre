@@ -29,16 +29,23 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (std.mem.eql(u8, mode, "full")) {
-        if (re.matchCaptures(input, caps[0 .. groups * 2]) == null) {
+        const range = re.matchCaptures(input, caps[0 .. groups * 2]) catch {
+            std.debug.print("ERR\n", .{});
+            return;
+        };
+        if (range == null) {
             std.debug.print("NO\n", .{});
             return;
         }
     } else {
-        const range = re.findCaptures(input, caps[0 .. groups * 2]) orelse {
-            std.debug.print("NO\n", .{});
+        const range = re.findCaptures(input, caps[0 .. groups * 2]) catch {
+            std.debug.print("ERR\n", .{});
             return;
         };
-        _ = range;
+        if (range == null) {
+            std.debug.print("NO\n", .{});
+            return;
+        }
     }
 
     std.debug.print("OK", .{});

@@ -133,17 +133,44 @@ defer re.deinit();
 | `search(input) ?Range` / `find(input) ?Range` | 最左匹配。 |
 | `findFrom(input, start) ?Range` | 从 `start` 起的最左匹配。 |
 | `findAt(input, start) ?Range` | 恰好在 `start` 处匹配。 |
-| `findCaptures(input, caps) ?Range` | 最左匹配，把全部捕获区间写入 `caps`。 |
-| `matchCaptures(input, caps) ?Range` | 全串匹配，并写入捕获区间。 |
-| `findCapturesFrom(input, start, caps) ?Range` | 同 `findCaptures`，但从 `start` 开始。 |
+| `findCaptures(input, caps) MatchError!?Range` | 最左匹配，把全部捕获区间写入 `caps`。 |
+| `matchCaptures(input, caps) MatchError!?Range` | 全串匹配，并写入捕获区间。 |
+| `findCapturesFrom(input, start, caps) MatchError!?Range` | 同 `findCaptures`，但从 `start` 开始。 |
 | `captureCount() usize` | 含第 0 组在内的分组总数。 |
 | `captureIndex(name) ?usize` / `captureName(group) ?[]const u8` | 名称与组号互查。 |
 | `findAll(input) Iter` | 遍历连续匹配的迭代器（`?Range`）。 |
+| `findAllCaptures(input, caps) MatchError!CapturesIter` | 带捕获区间遍历连续匹配的迭代器（`?CaptureView`）。 |
+| `captureView(input, caps) CaptureView` | 捕获槽位的 null 安全视图（见下）。 |
+| `replaceAll(allocator, input, replacement) ![]u8` | 替换全部匹配；模板支持 `$0`–`$9`、`${name}`、`$$`。 |
 
 `*Captures` 系列方法的 `caps` 是长度为 `2 * captureCount()` 的
 `[]usize`：`caps[2*i]` 与 `caps[2*i+1]` 分别是第 `i` 组的起点与
-终点。不超过 31 个分组时使用栈上缓冲区；更多分组则从 scratch
-分配器分配。
+终点。当缓冲区装不下全部分组时，这些方法返回
+`error.CapturesBufferTooSmall`——它与"无匹配"（返回 `null`）是
+两种不同的结果。
+
+### `CaptureView`
+
+捕获槽位的无类型、null 安全视图——运行期版本的 `Match`。原始
+捕获槽位用内部哨兵值表示未参与匹配的分组；`CaptureView` 会把它们
+翻译成 `null`，并支持按名称查分组：
+
+| 方法 | 说明 |
+|---|---|
+| `slice() []const u8` / `range() Range` | 整个匹配（第 0 组）。 |
+| `start() usize` / `end() usize` | 整个匹配的字节偏移。 |
+| `capture(index) ?[]const u8` | 第 `index` 组；未匹配或越界时为 `null`。 |
+| `named(name) ?[]const u8` / `namedRuntime(name) ?[]const u8` | 具名分组。 |
+| `captureCount() usize` | 含第 0 组在内的分组总数。 |
+
+```zig
+var caps: [6]usize = undefined;
+if (try re.findCaptures(input, &caps)) |range| {
+    const view = re.captureView(input, &caps);
+    const word = view.named("word").?;
+    _ = range;
+}
+```
 
 ### `Range`
 

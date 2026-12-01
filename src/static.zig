@@ -12,6 +12,7 @@ const match_mod = @import("match.zig");
 const matcher = @import("matcher.zig");
 const options_mod = @import("options.zig");
 const program_mod = @import("program.zig");
+const replace_mod = @import("replace.zig");
 
 pub const Options = options_mod.Options;
 pub const Diagnostic = compiler.Diagnostic;
@@ -531,62 +532,11 @@ pub fn Regex(comptime pattern: []const u8, comptime options: Options) type {
                 var last_end: usize = 0;
                 while (iterator.next()) |m| {
                     try output.appendSlice(allocator, input[last_end..m.start()]);
-                    try appendReplacement(allocator, &output, replacement, m);
+                    try replace_mod.appendReplacement(allocator, &output, replacement, m);
                     last_end = m.end();
                 }
                 try output.appendSlice(allocator, input[last_end..]);
                 return output.toOwnedSlice(allocator);
-            }
-
-            fn appendReplacement(
-                allocator: std.mem.Allocator,
-                output: *std.ArrayList(u8),
-                replacement: []const u8,
-                m: MatchType,
-            ) !void {
-                var i: usize = 0;
-                while (i < replacement.len) {
-                    const c = replacement[i];
-                    if (c != '$') {
-                        try output.append(allocator, c);
-                        i += 1;
-                        continue;
-                    }
-                    i += 1;
-                    if (i >= replacement.len) {
-                        try output.append(allocator, '$');
-                        break;
-                    }
-                    if (replacement[i] == '$') {
-                        try output.append(allocator, '$');
-                        i += 1;
-                        continue;
-                    }
-                    if (replacement[i] == '{') {
-                        i += 1;
-                        const begin = i;
-                        while (i < replacement.len and replacement[i] != '}') i += 1;
-                        if (i >= replacement.len) {
-                            try output.appendSlice(allocator, replacement[begin - 2 ..]);
-                            break;
-                        }
-                        const name = replacement[begin..i];
-                        i += 1;
-                        if (m.namedRuntime(name)) |text| {
-                            try output.appendSlice(allocator, text);
-                        }
-                        continue;
-                    }
-                    if (replacement[i] >= '0' and replacement[i] <= '9') {
-                        const group = replacement[i] - '0';
-                        i += 1;
-                        if (m.capture(group)) |text| {
-                            try output.appendSlice(allocator, text);
-                        }
-                        continue;
-                    }
-                    try output.append(allocator, '$');
-                }
             }
         };
     };

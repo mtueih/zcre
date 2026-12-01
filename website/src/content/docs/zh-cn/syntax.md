@@ -118,5 +118,6 @@ zcre 实现了一个实用的 PCRE/Perl 子集。普通模式由 Pike VM 以 lef
   Unicode 属性与字素簇。
 - 后行环视必须是定宽字节。
 - 递归、子程序调用、条件表达式、callout、回溯控制动词等结构不受支持，
-  会产生编译错误。
+  会产生编译错误；[兼容性页面](/zh-cn/compatibility/)逐条记录了每个
+  PCRE2 构造的支持状态。
 - `Options.max_instructions` 限制解析/编译展开规模；零表示使用默认上限。
