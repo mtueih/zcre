@@ -1,12 +1,12 @@
 ---
 title: Zig 编译期正则
 description: >-
-  Zig 编译期正则表达式库。PCRE 风格语法、面向字节匹配、经 PCRE2 差分验证、
+  Zig 编译期正则表达式库。PCRE 风格语法、字节或 UTF 模式、经 PCRE2 差分验证、
   与 CTRE 成对基准对比。
 template: splash
 hero:
     tagline: >
-        PCRE 风格语法、面向字节匹配、零运行时开销——解析与编译全部在
+        PCRE 风格语法、字节或 UTF 模式、零运行时开销——解析与编译全部在
         comptime 完成。
     actions:
         - text: 快速开始
@@ -34,8 +34,8 @@ if (date.search("released 2026-11-28")) |m| {
 <table class="site-stats">
     <tbody>
         <tr>
-            <td>与 PCRE2 的差分对比数</td>
-            <td>9,104</td>
+            <td>与 PCRE2 10.49 的差分对比数</td>
+            <td>9,160</td>
         </tr>
         <tr>
             <td>不一致次数</td>
@@ -57,17 +57,17 @@ if (date.search("released 2026-11-28")) |m| {
         普通模式由 Pike VM 以 leftmost-first 优先级执行；反向引用、原子组、
         占有量词与可空循环使用有界回溯引擎。
     </Card>
-    <Card title="经 PCRE2 差分验证">
-        9,104 组自动生成的差分对比——search 与 full 两种模式、逐个捕获
-        区间——每次推送都会在 CI 中运行。
+    <Card title="经 PCRE2 10.49 差分验证">
+        以手工整理的语法目录为主、确定性生成语料为辅的 9,160 组差分对比
+        会在每次推送时运行，未支持语法也会以显式占位保留在结果中。
     </Card>
     <Card title="完整 API 参考">
         编译期 `Regex`、`RuntimeRegex`、带类型的匹配结果、选项与诊断——
         参见 [API 参考](./api/)。
     </Card>
     <Card title="可查阅的语法手册">
-        原子、量词、分组、环视、反向引用、锚点、旗标与限制，见
-        [语法参考](./syntax/)。
+        原子、量词、分组、环视、反向引用、递归、条件组、锚点、旗标与
+        换行约定，见[语法参考](./syntax/)。
     </Card>
     <Card title="与 CTRE 成对基准">
         在 Linux、macOS、Windows CI 运行器上运行工作负载完全一致的成对

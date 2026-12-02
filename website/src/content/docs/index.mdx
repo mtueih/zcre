@@ -2,11 +2,11 @@
 title: Comptime regex for Zig
 description: >-
   Comptime regular expressions for Zig. PCRE-flavoured syntax,
-  byte-oriented matching, verified against PCRE2, benchmarked against CTRE.
+  byte or UTF mode, verified against PCRE2, benchmarked against CTRE.
 template: splash
 hero:
     tagline: >
-        PCRE-flavoured syntax, byte-oriented matching, and zero runtime
+        PCRE-flavoured syntax, byte or UTF mode, and zero runtime
         setup — all parsing and compilation happen at comptime.
     actions:
         - text: Get started
@@ -35,8 +35,8 @@ if (date.search("released 2026-11-28")) |m| {
 <table class="site-stats">
     <tbody>
         <tr>
-            <td>Differential comparisons vs PCRE2</td>
-            <td>9,104</td>
+            <td>Differential comparisons vs PCRE2 10.49</td>
+            <td>9,160</td>
         </tr>
         <tr>
             <td>Mismatches</td>
@@ -60,17 +60,19 @@ if (date.search("released 2026-11-28")) |m| {
         backtracking for back-references, atomic groups, possessive
         quantifiers, and nullable loops.
     </Card>
-    <Card title="Verified against PCRE2">
-        A differential suite of 9,104 generated comparisons — search and
-        full modes, every capture span — runs on every push.
+    <Card title="Verified against PCRE2 10.49">
+        A curated syntax catalog plus a deterministic generated corpus runs
+        9,160 differential comparisons on every push, while unsupported
+        syntax families remain visible as explicit placeholders.
     </Card>
     <Card title="Full API reference">
         Compile-time `Regex`, `RuntimeRegex`, typed matches, options, and
         diagnostics — see [API Reference](./api/).
     </Card>
     <Card title="Syntax you can look up">
-        Atoms, quantifiers, groups, look-around, back-references, anchors,
-        flags, and limitations — see [Syntax Reference](./syntax/).
+        Atoms, quantifiers, groups, look-around, back-references, recursion,
+        conditionals, anchors, flags, and newline conventions — see
+        [Syntax Reference](./syntax/).
     </Card>
     <Card title="Benchmarked against CTRE">
         Paired, workload-identical benchmarks on Linux, macOS, and Windows

@@ -1,19 +1,20 @@
 ---
 title: Compatibility
-description: zcre's compatibility policy with PCRE2 — the syntax support matrix, current byte-oriented behavior, and the differences between the compile-time and runtime APIs.
+description: zcre's compatibility policy with PCRE2 — the syntax support matrix, byte vs UTF mode, and the differences between the compile-time and runtime APIs.
 ---
 
 zcre has two compatibility axes that are tracked separately:
 
-- **Syntax and capabilities target PCRE2.** The goal is to support the full
-  PCRE2 pattern syntax and the same set of capabilities — matching, capture,
-  iteration, replacement, and so on. Nothing is excluded by design: where
-  zcre does not yet support a PCRE2 construct, it fails loudly (a compile
+- **Syntax and capabilities target PCRE2 10.49.** The goal is to support the full
+  PCRE2 10.49 pattern syntax and the same set of capabilities — matching,
+  capture, iteration, replacement, and so on. Nothing is excluded by design:
+  where zcre does not yet support a PCRE2 construct, it fails loudly (a compile
   error with a byte offset) rather than behaving differently, and the
   construct is simply work remaining on the matrix below. The differential
-  suite (`tests/differential-tests/differential.py`) compares zcre against
-  PCRE2 on thousands of generated patterns on every CI push and keeps this
-  honest.
+  suite (`tests/differential-tests/differential.py`) now centers on a curated
+  syntax catalog for the pinned release, keeps unsupported syntax families as
+  explicit skipped placeholders, and supplements that matrix with a
+  deterministic generated corpus.
 - **PCRE2 is the reference for the API surface as well.** The methods zcre
   offers mirror what PCRE2 provides — search, full match, capture
   extraction, iteration, replacement. PCRE2 stays the reference for *which*
@@ -41,62 +42,96 @@ happens, it will be recorded in the API-differences table below.
 Everything listed on the [Syntax Reference](/syntax/) page, in particular:
 
 - literals, `.`, classes, ranges, negation, POSIX classes `[[:digit:]]`
+  (including BSD `[[:<:]]` / `[[:>:]]` word boundaries)
 - greedy, lazy, and possessive quantifiers `*`, `+`, `?`, `{m,n}`
 - numbered, non-capturing, and named groups (`(?<name>...)`, `(?P<name>...)`)
 - alternation with leftmost-first (Perl) priority
 - numbered and named back-references (`\1`, `\g{1}`, `\g<1>`, `\g'1'`,
-  `\k<name>`, `\g{name}`, `(?P=name)`)
-- positive/negative look-ahead and fixed-width positive/negative look-behind
-- atomic groups `(?>...)`
-- inline flags `i` `m` `s` `x`, globally or scoped (`(?i:...)`)
+  `\k<name>`, `\g{name}`, `(?P=name)`), relative forms (`\g{-1}`, `\g{+1}`),
+  and `\8`/`\9` octal-vs-reference rules
+- positive/negative look-ahead and fixed- or variable-width look-behind
+- atomic groups `(?>...)`, including non-atomic look-aheads (`(?*...)` /
+  `(*napla:...)`)
+- recursion `(?R)`, `(?0)`, `(?n)`, named subroutine calls `(?&name)`,
+  `(?P>name)` and Oniguruma `\g<name>` / `\g'name'`, plus
+  `(?(DEFINE)...)`-style subroutine definitions
+- conditional groups: `(?(n)...)`, `(?(<name>)...)`, `(?(R)...)`,
+  assertion conditions, and `VERSION` conditions
+- backtracking control verbs: `(*ACCEPT)` `(*FAIL)` `(*COMMIT)` `(*PRUNE)`
+  `(*SKIP)` `(*THEN)` and named `(*MARK:name)` / `(*SKIP:name)`
+- branch reset groups `(?|...)`
+- `\K` match start reset
+- duplicate capture group names under `(?J)`
+- inline flags `i` `m` `s` `x` `xx` `U` `n`, scoped or scoped-with-reset
+  forms (`(?i:...)`, `(?^)`, `(?^:...)`)
 - anchors `^` `$` `\A` `\z` `\Z` `\G`, word boundaries `\b` / `\B`
-- `\d` `\w` `\s` `\h` `\v` and negations, `\Q...\E`, `\x` `\u` `\U` `\o{}`,
-  `\cX`, `\0`, `\R`, `\N`
+- `\d` `\w` `\s` `\h` `\v` and negations, `\Q...\E` (including inside
+  character classes), `\x` `\u` `\U` `\o{}` `\N{U+hhhh}`, `\cX`, `\0`,
+  `\R`, `\N`
+- Unicode property escapes `\p{...}` / `\P{...}` (general category,
+  script, script extensions `scx:`, binary properties, and Bidi class),
+  and grapheme clusters `\X` — available in UTF mode (`(*UTF)` or
+  `Options.utf`)
+- `(*UTF)` / `(*UCP)` mode switches; Unicode-aware `\w`, `\d`, `\s`, `\b`
+  and case-insensitive matching under `(*UCP)`
+- Newline conventions: `(*CR)`, `(*LF)`, `(*CRLF)`, `(*ANYCRLF)`, `(*ANY)`,
+  `(*NUL)`, plus `(*BSR_ANYCRLF)` / `(*BSR_UNICODE)` for `\R`
+- Start-of-pattern items: `(*NOTEMPTY)`, `(*NO_START_OPT)`,
+  `(*LIMIT_MATCH=...)` and related options
 
 ### Not yet supported
 
 Constructs the parser currently rejects with an explicit error. This is a
-record of work remaining toward full PCRE2 syntax support, not a list of
-design exclusions:
+record of work remaining toward full **PCRE2 10.49** syntax support, not a
+list of design exclusions. The differential report keeps these syntax families
+visible as explicit placeholders so they cannot silently disappear from the
+coverage story:
 
 | Construct | Note |
 |---|---|
-| `\p{...}`, `\P{...}` | Unicode properties — requires Unicode tables, in addition to the byte-oriented matching below |
-| `\X`, `\C` | Grapheme clusters; single code unit |
-| `(*UTF)`, `(*UCP)` | UTF/UCP modes |
-| `\g{-1}`, `\g{-n}` | Relative back-references |
-| `\N{U+hhhh}` | Alternative code-point escape |
-| `\Q...\E` inside classes | Currently rejected inside `[...]` only |
-| `(?|...)` | Branch reset groups |
-| `(?J)` | Duplicate capture group names |
-| `\K` | Match reset — backtracking engine only |
-| `(?R)`, `(?0)`, `(?1)`, `(?&name)`, `(?P>name)` | Recursion and subroutine calls — backtracking engine only |
-| `(?(n)...)`, `(?(<name>)...)`, `(?(R)...)` | Conditionals — backtracking engine only |
-| `(*ACCEPT)` `(*FAIL)` `(*COMMIT)` `(*PRUNE)` `(*SKIP)` `(*THEN)` `(*MARK:name)` | Backtracking control verbs — backtracking engine only |
-| `(*CR)` `(*LF)` `(*CRLF)` `(*ANY)` `(*ANYCRLF)` `(*BSR_ANYCRLF)` | Newline conventions |
-| `(?xx)` | Extra-extended (free-form) flag |
 | `(?C...)` | Callouts — requires a callback API; expected to be runtime-only, the one construct where the compile-time path may trail |
+| `[[.name.]]` | POSIX collating elements are currently rejected explicitly |
+| `[[=name=]]` | POSIX equivalence classes are currently rejected explicitly |
 
-Constructs above the callouts row only need the backtracking engine, which
-is shared by both paths — patterns containing them will simply skip the
-Pike VM, the same way back-references do today.
+Everything else in the pinned PCRE2 syntax is either listed under [Supported](#supported)
+above or accepted as a compatibility no-op (for example `(*NO_AUTO_POSSESS)`,
+`(*NO_START_OPT)` and `(*LIMIT_...)` items are recognized at the start of a
+pattern; zcre's optimizer makes most of them irrelevant, so they change no
+behavior).
 
-### Current byte-oriented behavior
+### Unicode and byte mode
 
-zcre matches bytes today, so some supported constructs behave differently
-from PCRE2 on non-ASCII input:
+zcre matches **bytes by default**. A pattern compiled without UTF mode
+treats the subject and the pattern as byte streams, so some supported
+constructs behave differently from PCRE2 on non-ASCII input:
 
 - `\w`, `\b`, `\d`, and case-insensitive matching use ASCII semantics; on
   UTF-8 text, PCRE2 (with UTF mode) matches Unicode-aware equivalents.
 - `.` and character classes consume one byte at a time: a class can match a
-  single byte of a multi-byte character, which PCRE2 never does in UTF mode.
-- Look-behind must have a fixed byte width (PCRE2 allows variable length).
-- `\h` and `\v` cover byte ranges, not the full Unicode space PCRE2 uses
-  in UTF mode.
+  single byte of a multi-byte character, which PCRE2 never does in UTF
+  mode.
 
-These reflect how far the implementation currently reaches, not permanent
-choices; as UTF mode and Unicode properties land, the divergences above
-narrow toward zero.
+To opt into Unicode-aware matching, use `(*UTF)` at the start of the
+pattern, or `Options.utf` (`z.regexWith(pattern, .{ .utf = true })` and
+`z.compileRuntime(alloc, pattern, .{ .utf = true })`):
+
+- `.` and character classes match **code points**; literals and class
+  ranges are Unicode-aware.
+- `\w`, `\d`, `\s`, `\b` and case-insensitive matching use the same ASCII
+  semantics as byte mode, **unless** `(*UCP)` is also set, in which case
+  they use Unicode properties.
+- Unicode property escapes (`\p{...}`, `\P{...}`) and grapheme clusters
+  (`\X`) are only available in UTF mode; they fail with a compile error in
+  byte mode.
+- `\X` is a grapheme cluster as defined by the Unicode
+  [grapheme cluster rules](https://www.unicode.org/reports/tr29/): a base
+  character plus combining marks, ZWJ emoji sequences, and regional
+  indicator pairs all count as one.
+- `\N{U+hhhh}` escapes a code point by value, and `\x{hhhh}` ranges above
+  `0xFF` are accepted as code points.
+
+The current default remains byte-oriented matching; as UTF/UCP usage
+spreads, this section will keep shrinking.
 
 ## Compile-time vs runtime API
 
@@ -112,9 +147,11 @@ and *how* results come back:
 | Match result | Typed `Match` — group count is part of the type, `get()` bounds-checks at comptime, `named()` takes a comptime name | `?Range` plus a caller-provided `caps` buffer; `captureView(input, caps)` gives a null-safe `CaptureView` |
 | Capture storage | Returned inline with the match; no allocation | Caller allocates `[]usize` with `2 * captureCount()` slots; methods return `error.CapturesBufferTooSmall` rather than hiding the problem |
 | Iteration | `findAll(input)` yields `Match` values | `findAll(input)` yields `?Range`; `findAllCaptures(input, caps)` yields `CaptureView` values that reuse one buffer |
+| Replacement | `replaceAll(allocator, input, replacement)` — same `$0`…`$9`, `${name}`, `$$` template | `replaceAll(allocator, input, replacement)` — same template |
 | One-shot helpers | `zcre.match` / `zcre.search` / `zcre.find` / `zcre.replaceAll` free functions | None — construct a `RuntimeRegex` first |
 | Comptime matching | Supported | Not applicable |
 | Memory while matching | None — static patterns need no allocator, even at runtime | Scratch memory is allocated per match from the stored allocator |
+| Unicode options | `Options.utf`, `Options.ucp`, `Options.newline`, `Options.ungreedy`, `Options.no_auto_capture`, `Options.dup_names`, `Options.extended_more`, `Options.bsr_anycrlf` | Same fields; `Flags.fromOptions` resolves them into the parser's working flag set |
 
 The method names are deliberately the same on both sides (`isMatch`,
 `match`, `search`/`find`, `findFrom`, `findAt`, `findAll`, `replaceAll`,

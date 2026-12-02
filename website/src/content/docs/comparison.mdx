@@ -22,20 +22,29 @@ platform-independent and updated by hand when either project changes.
 | Runtime pattern compilation | ✅ | ❌ |
 | Numbered and named captures | ✅ | ✅ |
 | Look-ahead (positive/negative) | ✅ | ✅ |
+| Non-atomic look-ahead | ✅ | ❌ |
 | Fixed-width look-behind (positive/negative) | ✅ | ❌ |
-| Back-references (numbered and named) | ✅ | ❌ |
+| Variable-width look-behind | ✅ | ❌ |
+| Back-references (numbered, named, relative) | ✅ | ❌ |
+| Recursion and subroutine calls | ✅ | ❌ |
+| Conditional groups | ✅ | ❌ |
+| Backtracking control verbs | ✅ | ❌ |
+| Branch reset groups `(?|...)` | ✅ | ❌ |
 | Atomic groups `(?>...)` | ✅ | ✅ |
 | Possessive quantifiers (`*+`, `++`, `?+`) | ✅ | ✅ |
 | POSIX classes such as `[[:digit:]]` | ✅ | ❌ |
-| Inline flags `i` `m` `s` `x`, incl. scoped `(?i:...)` | ✅ | ⚠️ |
+| Inline flags `i` `m` `s` `x` `xx` `U` `n`, incl. scoped `(?i:...)` | ✅ | ⚠️ |
+| Newline conventions `(*CR)` `(*CRLF)` `(*ANY)` etc. | ✅ | ❌ |
 | Replace-all with `$1` / `${name}` templates | ✅ | ❌ |
 | Iterator over all matches | ✅ | ❌ |
-| Unicode properties / grapheme clusters | ❌ (not yet) | ⚠️ |
+| Unicode properties `\p{...}` / `\P{...}` | ✅ (UTF mode) | ⚠️ |
+| Grapheme clusters `\X` | ✅ (UTF mode) | ⚠️ |
+| `(*UTF)` / `(*UCP)` Unicode modes | ✅ | ❌ |
 
-Functional correctness is verified against PCRE2 with a differential suite
+Functional correctness is verified against **PCRE2 10.49** with a differential suite
 (`tests/differential-tests/differential.py`):
 {/* differential-results:start */}
-9,104 generated comparisons across `search` and `full` modes, including look-around, back-references, and nullable-loop captures. It runs in CI on every push and can be reproduced locally. Currently **0 mismatches** against the pinned PCRE2 oracle.
+Pinned to **PCRE2 10.49**. The differential suite is now centered on a curated syntax catalog: **17 supported** syntax families are executed directly, **4 unsupported** families remain visible as skipped placeholders, and a deterministic generated corpus supplements them. The latest CI run executed **9,162 comparisons with 0 mismatches**, plus **6 skipped placeholders**. See the full generated report in `website/data/differential-results.md`.
 {/* differential-results:end */}
 
 For performance, see [Benchmarks](../benchmarks/) — a live, CI-measured

@@ -12,11 +12,12 @@
 
 
 
-**zcre** (Zig Comptime Regular Expressions) is a byte-oriented, PCRE-flavoured
+**zcre** (Zig Comptime Regular Expressions) is a PCRE-flavoured
 regular expression library for Zig. Patterns passed to `zcre.regex` are parsed and
 compiled entirely at comptime; the resulting expressions can match at runtime or
 during comptime evaluation. A `RuntimeRegex` is available for patterns that are
-only known at runtime.
+only known at runtime. Matching is byte-oriented by default; `(*UTF)` mode adds
+code-point matching, Unicode property escapes, and grapheme clusters.
 
 
 
@@ -30,12 +31,10 @@ only known at runtime.
   express — back-references, atomic groups, possessive quantifiers, nullable
   unbounded repeats — fall back to a bounded backtracking engine with PCRE
   capture semantics.
-- **Verified against PCRE2.** A differential suite
-  (`tests/differential-tests/differential.py`) compares zcre against PCRE2 on thousands of
-  generated patterns, inputs, and both `search` and `full` modes.
-            <!-- differential-results:start -->
-  The current suite runs **9,104 comparisons with 0 mismatches**, and runs on every CI push.
-  <!-- differential-results:end -->
+- **Verified against PCRE2 10.49.** A differential suite
+  (`tests/differential-tests/differential.py`) combines a curated syntax catalog with a deterministic supplemental corpus.
+                <!-- differential-results:start -->
+  Differential testing is pinned to **PCRE2 10.49**. The curated syntax matrix covers **17 supported** syntax families and keeps **4 unsupported** families visible as placeholders. CI currently runs **9,162 executed comparisons with 0 mismatches**, plus **6 explicit skipped placeholders** for syntax that zcre does not yet support.  <!-- differential-results:end -->
 - **Matched against CTRE.** Paired benchmarks (`tests/benchmark-tests/`) run identical
   workloads in both engines on the same machine and verify that both agree on
   match counts and checksums before comparing times.
@@ -78,15 +77,24 @@ Based on the CTRE v3.x documentation. ✅ = supported, ⚠️ = partial,
 | Runtime pattern compilation | ✅ | ❌ |
 | Numbered and named captures | ✅ | ✅ |
 | Look-ahead (positive/negative) | ✅ | ✅ |
+| Non-atomic look-ahead | ✅ | ❌ |
 | Fixed-width look-behind (positive/negative) | ✅ | ❌ |
-| Back-references (numbered and named) | ✅ | ❌ |
+| Variable-width look-behind | ✅ | ❌ |
+| Back-references (numbered, named, relative) | ✅ | ❌ |
+| Recursion and subroutine calls | ✅ | ❌ |
+| Conditional groups | ✅ | ❌ |
+| Backtracking control verbs | ✅ | ❌ |
+| Branch reset groups `(?|...)` | ✅ | ❌ |
 | Atomic groups `(?>...)` | ✅ | ✅ |
 | Possessive quantifiers (`*+`, `++`, `?+`) | ✅ | ✅ |
 | POSIX classes such as `[[:digit:]]` | ✅ | ❌ |
-| Inline flags `i` `m` `s` `x`, incl. scoped `(?i:...)` | ✅ | ⚠️ |
+| Inline flags `i` `m` `s` `x` `xx` `U` `n`, incl. scoped `(?i:...)` | ✅ | ⚠️ |
+| Newline conventions `(*CR)` `(*CRLF)` `(*ANY)` etc. | ✅ | ❌ |
 | Replace-all with `$1` / `${name}` templates | ✅ | ❌ |
 | Iterator over all matches | ✅ | ❌ |
-| Unicode properties / grapheme clusters | ❌ (not yet) | ⚠️ |
+| Unicode properties `\p{...}` / `\P{...}` | ✅ (UTF mode) | ⚠️ |
+| Grapheme clusters `\X` | ✅ (UTF mode) | ⚠️ |
+| `(*UTF)` / `(*UCP)` Unicode modes | ✅ | ❌ |
 
 ## Benchmarks
 
@@ -253,34 +261,43 @@ offset when compilation fails.
 ## Supported syntax
 
 - Literals, `.`, character classes and ranges, negated classes, and POSIX
-  classes such as `[[:digit:]]`
+  classes such as `[[:digit:]]`, plus BSD word boundaries `[[:<:]]` / `[[:>:]]`
 - Greedy, lazy, and possessive `*`, `+`, `?`, and `{m}`, `{m,n}`, `{m,}`
 - Numbered captures, non-capturing groups, alternation, and named captures via
   `(?<name>...)` or `(?P<name>...)`
-- Numbered back-references (`\1`, `\g{1}`) and named references
-  (`\k<name>`, `\g{name}`, `(?P=name)`)
-- Positive and negative look-ahead; positive and negative fixed-width
-  look-behind
+- Branch reset groups `(?|...)`; duplicate capture group names with `(?J)`
+- Numbered back-references (`\1`, `\g{1}`), named references
+  (`\k<name>`, `\g{name}`, `(?P=name)`), and relative references (`\g{-1}`, `\g{+1}`)
+- Positive and negative look-ahead, including non-atomic look-aheads
+  (`(?*...)` / `(*napla:...)`); positive and negative look-behind (fixed- or
+  variable-width, but not unbounded)
 - Atomic groups `(?>...)`
-- Inline flags `i`, `m`, `s`, and `x`, including scoped forms such as
-  `(?i:...)`; `Options` provides the same flags
+- Recursion `(?R)` / `(?0)`, absolute and relative subroutine calls, and
+  `(?(DEFINE)...)` subroutine definitions
+- Conditional groups: group-number, name, recursion, assertion, and
+  `VERSION` conditions
+- Backtracking control verbs: `(*ACCEPT)`, `(*FAIL)`, `(*COMMIT)`,
+  `(*PRUNE)`, `(*SKIP)`, `(*THEN)`, `(*MARK:name)`
+- `\K` match start reset
+- Inline flags `i`, `m`, `s`, `x`, `xx` (extended-more), `U` (ungreedy),
+  `n` (no auto-capture), and `J` (duplicate names), including scoped forms
+  such as `(?i:...)` and the reset form `(?^)`
 - Anchors `^`, `$`, `\A`, `\z`, `\Z`, `\G`, and word boundaries `\b` / `\B`
 - Shorthand classes `\d`, `\w`, `\s`, `\h`, `\v` and their uppercase
-  negations; quoted literals `\Q...\E`; common control, hexadecimal, Unicode,
-  octal, and newline escapes including `\R`
+  negations; `\Q...\E` including inside character classes; `\x{hhhh}`,
+  `\N{U+hhhh}` (UTF mode); common control, hexadecimal, octal, and
+  newline escapes including `\R`
+- Unicode property escapes `\p{...}` / `\P{...}` and grapheme clusters `\X`,
+  available with `(*UTF)` mode; `(*UCP)` mode for Unicode-aware `\w`, `\d`,
+  `\s`, `\b`, and case-insensitive matching
+- Newline conventions: `(*CR)`, `(*LF)`, `(*CRLF)`, `(*ANYCRLF)`, `(*ANY)`,
+  `(*NUL)`, plus `(*BSR_ANYCRLF)` / `(*BSR_UNICODE)` for `\R`
 
-Character classes and shorthand classes operate on bytes. `\w` and `\b` use
-ASCII word characters. UTF-8 text can be searched, but a dot or character
-class consumes one byte at a time; Unicode properties and grapheme clusters
-are not available. Look-behind must have a fixed byte width. Constructs such
-as recursion, subroutine calls, conditionals, callouts, and backtracking
-control verbs are unsupported and produce a compile error. The
-[compatibility page](https://zcre.pages.dev/compatibility/) states the
-target (full PCRE2 pattern syntax) and tracks the status of every PCRE2
-construct, plus the compile-time vs runtime API differences.
-
-`Options.max_instructions` limits parser/compiler expansion. Zero selects the
-default limit.
+By default, matching is byte-oriented: `.` and classes consume one byte at a
+time, and `\w`, `\b`, and case folding use ASCII semantics. `(*UTF)` switches
+to code-point mode; `(*UCP)` adds Unicode property semantics to the shorthand
+classes. Look-behind must be finite (variable-width is accepted; unbounded is
+an error). Callouts (`(?C...)`) are not yet supported.
 
 ## Project layout
 
@@ -295,6 +312,8 @@ default limit.
 | `src/static.zig` | static regex dispatch (short-input probes, prefilters) |
 | `src/runtime.zig` | runtime-compiled regex |
 | `src/match.zig` | typed match results |
+| `src/unicode.zig` | Unicode property lookup and UTF-8 helpers |
+| `src/unicode_tables.zig` | generated Unicode data tables (UCD 17.0.0) |
 | `src/root.zig` | public API |
 | `tests/*.zig` | black-box API test suite, split to bound compile memory |
 | `tests/differential-tests/` | PCRE2 differential suite: corpus generator, capture dumpers |

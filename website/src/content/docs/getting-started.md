@@ -4,7 +4,8 @@ description: Install zcre, compile your first pattern, and pick the right matchi
 ---
 
 zcre requires **Zig 0.17.0 or newer** (tested with 0.17.1) and is
-platform-independent Zig code. Matching is byte-oriented.
+platform-independent Zig code. Matching is byte-oriented by default;
+`(*UTF)` mode adds code-point matching.
 
 ## Add the dependency
 

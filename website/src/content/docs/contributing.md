@@ -24,11 +24,7 @@ Optional tooling for the full verification chain: a C++20 compiler + CMake
 
 - **Functional tests CI** (`functional-tests.yml`): the test suite on Linux/macOS/Windows in
   Debug and ReleaseFast. These must pass.
-- **Differential tests workflow** (`differential-tests.yml`): 9,104 generated
-  comparisons against a pinned PCRE2 oracle, currently 0 mismatches. It
-  measures semantic drift from the reference implementation and is a
-  calibration signal, not a hard gate — ambiguous constructs may
-  legitimately differ across engines.
+- **Differential tests workflow** (`differential-tests.yml`): pinned to **PCRE2 10.49** and centered on a curated syntax catalog. It currently runs **9,160** executed comparisons plus explicit skipped placeholders for syntax zcre does not yet support, and publishes a generated report to `website/data/differential-results.md`.
 - **Benchmark tests workflow** (`benchmark-tests.yml`): an informational performance
   integration test. There is no timing threshold; it never fails because
   zcre is slower or faster than CTRE, only if a benchmark binary cannot
@@ -36,7 +32,7 @@ Optional tooling for the full verification chain: a C++20 compiler + CMake
 
 ## Good first contributions
 
-- More differential coverage (pattern families for `tests/differential-tests/differential.py`)
+- More differential coverage (new syntax families in `tests/differential-tests/catalog.py`, plus new representative cases for the pinned PCRE2 10.49 catalog)
 - More benchmark scenarios (keep both engines' workloads identical)
 - Documentation and translations
 - Roadmap items: Unicode property classes, multi-byte-aware matching,
