@@ -1,5 +1,7 @@
 zig-cache/
 .zig-cache/
+.zig-cache-*/
+tools/.ucd/
 zig-out/
 build/
 build-*/
