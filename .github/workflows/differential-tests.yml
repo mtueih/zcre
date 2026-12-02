@@ -1,19 +1,13 @@
-# Semantic parity check against a reference implementation (PCRE2).
+# Differential verification against a pinned PCRE2 release.
 #
-# This workflow is deliberately separate from `functional-tests.yml`, which owns
-# functional gating. The differential suite does not verify "our spec";
-# it measures how far zcre's PCRE-flavoured semantics drift from the
-# reference implementation on a large generated corpus. Some constructs
-# are genuinely ambiguous across engines (nullable-loop captures are the
-# classic example), and zcre may legitimately choose a different reading
-# there, so a mismatch is a signal to look, not an automatic verdict.
+# This workflow tracks three things separately:
+#  1. which syntax families exist in the pinned PCRE2 release,
+#  2. which of those zcre currently supports or still skips explicitly, and
+#  3. for supported syntax, whether zcre and PCRE2 agree on semantic results.
 #
-# The oracle is pinned to a specific PCRE2 release. PCRE2 changes matching
-# behaviour between releases (new constructs, adjusted edge-case semantics,
-# formerly-invalid patterns becoming valid), so tracking "latest" would
-# silently change the yardstick and break comparability of results over
-# time. Bump `PCRE2_VERSION` deliberately, in its own PR, and review newly
-# surfaced mismatches when doing so.
+# The oracle is pinned to a specific PCRE2 release. Bump `PCRE2_VERSION`
+# deliberately, in its own PR, review the upstream PCRE2 change log, then
+# update the curated differential catalog and any version-sensitive notes.
 name: Differential Tests
 
 on:
@@ -30,7 +24,7 @@ on:
 
 env:
   # Pinned oracle version; see the comment at the top of this file.
-  PCRE2_VERSION: "10.45"
+  PCRE2_VERSION: "10.49"
 
 permissions:
   contents: write
@@ -96,6 +90,7 @@ jobs:
         run: |
           python3 tests/differential-tests/publish_differential.py \
             --results differential-results.json \
+            --report-out website/data/differential-results.md \
             --generated "$(date -u +%Y-%m-%dT%H:%MZ)" \
             --commit "$GITHUB_SHA"
 
@@ -103,6 +98,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md README.zh-CN.md website/src/content/docs/comparison.mdx website/src/content/docs/zh-cn/comparison.mdx
+          git add README.md README.zh-CN.md website/src/content/docs/comparison.mdx website/src/content/docs/zh-cn/comparison.mdx website/data/differential-results.md
           git diff --cached --quiet || git commit -m "docs: refresh differential test figures"
           git push
