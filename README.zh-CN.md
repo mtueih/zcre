@@ -29,8 +29,9 @@ Unicode 属性转义与字素簇。
   空串的无界循环——则回退到一个有界回溯引擎，并保持 PCRE 的捕获语义。
 - **以 PCRE2 10.49 为基准做差分验证。** 差分测试套件（`tests/differential-tests/differential.py`）
   以手工整理的语法目录为中心，并以确定性的自动生成语料补充。
-                <!-- differential-results:start -->
-  差分测试锚定 **PCRE2 10.49**。当前整理出的语法矩阵覆盖 **17 个已支持**语法族，并将 **4 个未支持**语法族保留为可见占位。CI 目前实际执行 **9,162 次对比，0 次不一致**，另有 **6 个显式跳过的未支持占位项**。  <!-- differential-results:end -->
+                  <!-- differential-results:start -->
+  差分测试锚定 **PCRE2 10.49**。当前整理出的语法矩阵覆盖 **17 个已支持**语法族，并将 **4 个未支持**语法族保留为可见占位。CI 目前实际执行 **9,162 次对比，0 次不一致**，另有 **6 个显式跳过的未支持占位项**。
+  <!-- differential-results:end -->
 - **与 CTRE 成对基准测试。** `tests/benchmark-tests/` 中的成对基准让两个引擎在同一个进程布局
   下运行完全相同的工作负载，并先校验双方命中数与校验和一致，再比较耗时。
   [CTRE](https://github.com/hanickadot/compile-time-regular-expressions) 是

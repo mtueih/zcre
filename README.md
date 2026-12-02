@@ -33,8 +33,9 @@ code-point matching, Unicode property escapes, and grapheme clusters.
   capture semantics.
 - **Verified against PCRE2 10.49.** A differential suite
   (`tests/differential-tests/differential.py`) combines a curated syntax catalog with a deterministic supplemental corpus.
-                <!-- differential-results:start -->
-  Differential testing is pinned to **PCRE2 10.49**. The curated syntax matrix covers **17 supported** syntax families and keeps **4 unsupported** families visible as placeholders. CI currently runs **9,162 executed comparisons with 0 mismatches**, plus **6 explicit skipped placeholders** for syntax that zcre does not yet support.  <!-- differential-results:end -->
+                  <!-- differential-results:start -->
+  Differential testing is pinned to **PCRE2 10.49**. The curated syntax matrix covers **17 supported** syntax families and keeps **4 unsupported** families visible as placeholders. CI currently runs **9,162 executed comparisons with 0 mismatches**, plus **6 explicit skipped placeholders** for syntax that zcre does not yet support.
+  <!-- differential-results:end -->
 - **Matched against CTRE.** Paired benchmarks (`tests/benchmark-tests/`) run identical
   workloads in both engines on the same machine and verify that both agree on
   match counts and checksums before comparing times.
