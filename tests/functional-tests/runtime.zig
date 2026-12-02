@@ -17,7 +17,9 @@ test "runtime parity" {
         .{ .pattern = "(a|b)\\1", .input = "xxbbyy", .full = false, .search = true },
         .{ .pattern = "(?<=foo)bar", .input = "foobar", .full = false, .search = true },
         .{ .pattern = "a*", .input = "", .full = true, .search = true },
-        .{ .pattern = "^x$", .input = "x\n", .full = false, .search = false },
+        // `$` matches before a final newline, so a search finds "x";
+        // a full-input match requires the whole "x\n" and fails.
+        .{ .pattern = "^x$", .input = "x\n", .full = false, .search = true },
     };
     inline for (cases) |case| {
         var re = try z.RuntimeRegex.init(std.testing.allocator, case.pattern, .{});

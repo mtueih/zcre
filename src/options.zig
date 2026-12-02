@@ -2,6 +2,19 @@
 
 const std = @import("std");
 
+/// The line-ending convention recognized by `^`, `$`, `.`, `\N` and `#`
+/// comments in extended mode.  The default follows PCRE2's usual build
+/// default (LF); `(*CR)`, `(*LF)`, `(*CRLF)`, `(*ANYCRLF)`, `(*ANY)` and
+/// `(*NUL)` at the start of a pattern override it.
+pub const Newline = enum(u8) {
+    cr,
+    lf,
+    crlf,
+    anycrlf,
+    any,
+    nul,
+};
+
 /// Options that affect how a pattern is parsed and matched.
 ///
 /// The defaults follow the usual PCRE/Perl conventions: case-sensitive,
@@ -18,6 +31,29 @@ pub const Options = struct {
     /// Ignore unescaped whitespace and `#` comments outside character
     /// classes.  Equivalent to `(?x)`.
     extended: bool = false,
+    /// Like `extended`, and additionally ignore unescaped spaces and tabs
+    /// inside character classes.  Equivalent to `(?xx)`.  Unsetting either
+    /// extended option cancels both, like PCRE2.
+    extended_more: bool = false,
+    /// Quantifiers are lazy by default; `?` after a quantifier makes it
+    /// greedy.  Equivalent to `(?U)`.
+    ungreedy: bool = false,
+    /// Plain `(...)` groups do not capture.  Equivalent to `(?n)`.
+    no_auto_capture: bool = false,
+    /// Allow duplicate capture group names.  Equivalent to `(?J)` or the
+    /// `PCRE2_DUPNAMES` option.
+    dup_names: bool = false,
+    /// Line-ending convention for `^`, `$`, `.`, `\N` and `#` comments.
+    newline: Newline = .lf,
+    /// Restrict `\R` to CR, LF and CRLF (the `(*BSR_ANYCRLF)` setting).
+    /// By default `\R` matches any Unicode newline sequence.
+    bsr_anycrlf: bool = false,
+    /// Pattern and subject are UTF-8.  Equivalent to `(*UTF)` or the
+    /// `PCRE2_UTF` option.  Unicode property escapes and `\X` require it.
+    utf: bool = false,
+    /// `\d`, `\w`, `\s`, `\b` use Unicode properties.  Equivalent to
+    /// `(*UCP)` or the `PCRE2_UCP` option.
+    ucp: bool = false,
     /// Reject patterns whose compiled program exceeds this many
     /// instructions.  This protects applications from hostile patterns
     /// such as `a{1000000000}`.  Zero means "use the engine default".
@@ -30,14 +66,51 @@ pub const Flags = struct {
     multiline: bool = false,
     dotall: bool = false,
     extended: bool = false,
+    extended_more: bool = false,
+    ungreedy: bool = false,
+    no_auto_capture: bool = false,
+    dup_names: bool = false,
+    utf: bool = false,
+    ucp: bool = false,
 
     pub fn fromOptions(options: Options) Flags {
         return .{
             .case_insensitive = options.case_insensitive,
             .multiline = options.multiline,
             .dotall = options.dotall,
-            .extended = options.extended,
+            .extended = options.extended or options.extended_more,
+            .extended_more = options.extended_more,
+            .ungreedy = options.ungreedy,
+            .no_auto_capture = options.no_auto_capture,
+            .dup_names = options.dup_names,
+            .utf = options.utf,
+            .ucp = options.ucp,
         };
+    }
+
+    /// Set (or with `negate`, unset) one PCRE2 option letter.
+    pub fn applyLetter(self: *Flags, letter: u8, negate: bool) bool {
+        const value = !negate;
+        switch (letter) {
+            'i' => self.case_insensitive = value,
+            'm' => self.multiline = value,
+            's' => self.dotall = value,
+            'x' => {
+                // The two extended options are not independent: unsetting
+                // either one cancels both.
+                if (value) {
+                    self.extended = true;
+                } else {
+                    self.extended = false;
+                    self.extended_more = false;
+                }
+            },
+            'n' => self.no_auto_capture = value,
+            'J' => self.dup_names = value,
+            'U' => self.ungreedy = value,
+            else => return false,
+        }
+        return true;
     }
 };
 
@@ -46,4 +119,11 @@ test "flags from options" {
     try std.testing.expect(f.case_insensitive);
     try std.testing.expect(f.multiline);
     try std.testing.expect(!f.dotall);
+}
+
+test "unset extended cancels extended_more" {
+    var f = Flags{ .extended = true, .extended_more = true };
+    _ = f.applyLetter('x', true);
+    try std.testing.expect(!f.extended);
+    try std.testing.expect(!f.extended_more);
 }

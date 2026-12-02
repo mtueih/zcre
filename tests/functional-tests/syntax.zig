@@ -113,7 +113,7 @@ test "escapes" {
     try expectFull("\\Qa.b\\E", "a.b", true);
     try expectFull("\\Qa.b\\E", "axb", false);
     try expectFull("\\x41\\x42", "AB", true);
-    try expectFull("\\u{1F600}", "\u{1F600}", true);
+    try expectFull("\\x{48}\\x{49}", "HI", true);
     try expectFull("\\cA", "\x01", true);
     try expectFull("\\R", "\r\n", true);
     try expectFull("\\N", "\n", false);

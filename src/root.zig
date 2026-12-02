@@ -1,7 +1,7 @@
 //! zcre — Zig Comptime Regular Expressions.
 //!
-//! A byte-oriented, PCRE-flavoured regular expression engine whose patterns
-//! can be parsed and compiled by Zig's comptime interpreter:
+//! A PCRE-flavoured regular expression engine whose patterns can be parsed
+//! and compiled by Zig's comptime interpreter:
 //!
 //! ```zig
 //! const zcre = @import("zcre");
@@ -12,9 +12,12 @@
 //! ```
 //!
 //! Ordinary patterns are matched by a Pike VM with captures, giving linear
-//! time and leftmost-first (Perl) priority semantics.  Back-references and
-//! atomic groups/possessive quantifiers use a separate bounded backtracking
-//! engine; they are the only non-regular features.
+//! time and leftmost-first (Perl) priority semantics.  Back-references,
+//! recursion, conditionals, control verbs, atomic groups and possessive
+//! quantifiers use a separate bounded backtracking engine; they are the
+//! only non-regular features.  Matching is byte-oriented by default;
+//! `(*UTF)` mode adds code-point matching, Unicode property escapes and
+//! grapheme clusters.
 //!
 //! `RuntimeRegex` provides the same parser/compiler at runtime for patterns
 //! that are not known at compile time.

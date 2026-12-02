@@ -121,18 +121,22 @@ pub fn Regex(comptime pattern: []const u8, comptime options: Options) type {
         const Classes = [p.classes.len]program_mod.Class;
         const Ranges = [p.ranges.len]program_mod.Range;
         const Subs = [p.subs.len]program_mod.Sub;
+        const Conds = [p.conds.len]program_mod.Cond;
         const FastRepeats = [p.fast_repeats.len]program_mod.FastRepeat;
         const Names = [p.names.len]program_mod.Name;
         const NamesBlob = [p.names_blob.len]u8;
+        const VerbNames = [p.verb_names.len]u8;
         const Prefix = [p.prefix.len]u8;
 
         const insts: Insts = p.insts[0..inst_count].*;
         const classes: Classes = p.classes[0..p.classes.len].*;
         const ranges: Ranges = p.ranges[0..p.ranges.len].*;
         const subs: Subs = p.subs[0..p.subs.len].*;
+        const conds: Conds = p.conds[0..p.conds.len].*;
         const fast_repeats: FastRepeats = p.fast_repeats[0..p.fast_repeats.len].*;
         const names: Names = p.names[0..p.names.len].*;
         const names_blob: NamesBlob = p.names_blob[0..p.names_blob.len].*;
+        const verb_names: VerbNames = p.verb_names[0..p.verb_names.len].*;
         const prefix: Prefix = p.prefix[0..p.prefix.len].*;
         const meta = p.meta;
 
@@ -144,9 +148,11 @@ pub fn Regex(comptime pattern: []const u8, comptime options: Options) type {
                 pub const classes_storage = classes;
                 pub const ranges_storage = ranges;
                 pub const subs_storage = subs;
+                pub const conds_storage = conds;
                 pub const fast_repeats_storage = fast_repeats;
                 pub const names_storage = names;
                 pub const names_blob_storage = names_blob;
+                pub const verb_names_storage = verb_names;
                 pub const prefix_storage = prefix;
             };
 
@@ -162,9 +168,11 @@ pub fn Regex(comptime pattern: []const u8, comptime options: Options) type {
                 .classes = &Storage.classes_storage,
                 .ranges = &Storage.ranges_storage,
                 .subs = &Storage.subs_storage,
+                .conds = &Storage.conds_storage,
                 .fast_repeats = &Storage.fast_repeats_storage,
                 .names = &Storage.names_storage,
                 .names_blob = &Storage.names_blob_storage,
+                .verb_names = &Storage.verb_names_storage,
                 .prefix = &Storage.prefix_storage,
                 .meta = meta,
             };
@@ -297,8 +305,10 @@ pub fn Regex(comptime pattern: []const u8, comptime options: Options) type {
                 if (mode == .full) {
                     const min_width = program.meta.min_width;
                     if (input.len < min_width) return null;
-                    if (program.meta.max_width) |max_width| {
-                        if (input.len > max_width) return null;
+                    if (program.meta.utf == 0) {
+                        if (program.meta.max_width) |max_width| {
+                            if (input.len > max_width) return null;
+                        }
                     }
                     if (isSimpleLiteral()) {
                         if (input.len != program.prefix.len) return null;
@@ -561,7 +571,7 @@ fn compileErrorText(
 fn prefixEquals(input: []const u8, start: usize, prefix: []const u8, icase: bool) bool {
     if (start + prefix.len > input.len) return false;
     for (prefix, 0..) |byte, i| {
-        if (!matcher.literalEquals(byte, input[start + i], icase)) return false;
+        if (!matcher.literalEquals(byte, input[start + i], icase, false, false)) return false;
     }
     return true;
 }

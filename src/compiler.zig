@@ -9,6 +9,7 @@ const std = @import("std");
 const ast = @import("ast.zig");
 const parser = @import("parser.zig");
 const program = @import("program.zig");
+const unicode = @import("unicode.zig");
 const options_mod = @import("options.zig");
 
 pub const Error = error{
@@ -27,6 +28,10 @@ const PendingSub = extern struct {
     max_plus1: u32,
     greedy: u8,
     is_repeat: u8,
+    is_call: u8 = 0,
+    group: u32 = 0,
+    neg: u8 = 0,
+    max_width: u32 = 0,
 };
 
 const Compiler = struct {
@@ -41,9 +46,11 @@ const Compiler = struct {
     ranges: std.ArrayList(program.Range) = .empty,
     pending: std.ArrayList(PendingSub) = .empty,
     subs: std.ArrayList(program.Sub) = .empty,
+    conds: std.ArrayList(program.Cond) = .empty,
     fast_repeats: std.ArrayList(program.FastRepeat) = .empty,
     names: std.ArrayList(program.Name) = .empty,
     names_blob: std.ArrayList(u8) = .empty,
+    verb_names: std.ArrayList(u8) = .empty,
 
     emitted: u32 = 0,
     budget: u32,
@@ -52,6 +59,8 @@ const Compiler = struct {
     complex: bool = false,
     mark_count: u32 = 0,
     main_end: u32 = 0,
+    /// Groups referenced by subroutine calls / recursion.
+    call_targets: std.ArrayList(u32) = .empty,
 
     fn fail(self: *Compiler, offset: usize, message: []const u8) Error {
         self.diag.* = .{ .offset = offset, .message = message };
@@ -147,6 +156,12 @@ const Compiler = struct {
             ast.tag_any => {
                 _ = try self.emit(.any, 0, @intFromBool((node.flags & ast.flag_dotall) != 0));
             },
+            ast.tag_any_byte => {
+                _ = try self.emit(.any_byte, 0, 0);
+            },
+            ast.tag_grapheme => {
+                _ = try self.emit(.grapheme, 0, 0);
+            },
             ast.tag_anchor => {
                 const anchor: program.Assert = switch (@as(ast.Anchor, @fromBackingInt(@intCast(node.p0)))) {
                     .begin_text => .begin_text,
@@ -159,6 +174,11 @@ const Compiler = struct {
                     .start_of_match => .start_of_match,
                 };
                 _ = try self.emit(.assert, @backingInt(anchor), 0);
+            },
+            ast.tag_kreset => {
+                // `\K` resets the reported start of the match without
+                // touching any captures.
+                _ = try self.emit(.save, 0, 0);
             },
             ast.tag_concat => {
                 for (self.parsed.children[node.p0..][0..node.p1]) |child| {
@@ -185,8 +205,221 @@ const Compiler = struct {
                 _ = try self.emit(.atomic, id, 0);
                 self.has_atomic = true;
             },
+            ast.tag_verb => try self.compileVerb(node),
+            ast.tag_call => try self.compileCall(node),
+            ast.tag_cond => try self.compileCond(index),
             else => return self.fail(0, "internal: unknown AST node"),
         }
+    }
+
+    fn compileVerb(self: *Compiler, node: ast.Node) Error!void {
+        const name = self.pattern[node.p1..][0..node.p2];
+        const offset: u32 = @intCast(self.verb_names.items.len);
+        if (name.len > 0xFF or offset > 0xFFFFFF) return self.tooComplex(node.p3);
+        try self.verb_names.appendSlice(self.allocator, name);
+        const packed_name = (offset << 8) | @as(u32, @intCast(name.len));
+        _ = try self.emit(.verb, node.p0, packed_name);
+        self.complex = true;
+    }
+
+    fn resolveCallTarget(self: *Compiler, node: ast.Node) Error!u32 {
+        var group = node.p0;
+        if (group == 0 and node.p2 != 0) {
+            const name = self.pattern[node.p1..][0..node.p2];
+            for (self.parsed.names) |entry| {
+                const candidate = self.pattern[entry.offset..][0..entry.len];
+                if (std.mem.eql(u8, candidate, name)) {
+                    group = entry.group;
+                    break;
+                }
+            }
+            if (group == 0) {
+                return self.fail(node.p3, "subroutine call to an unknown capture group name");
+            }
+        }
+        if (group > self.parsed.group_count) {
+            return self.fail(node.p3, "subroutine call to a non-existent capture group");
+        }
+        return group;
+    }
+
+    fn newCallSub(self: *Compiler, group: u32) Error!u32 {
+        const child = if (group == 0)
+            self.parsed.root
+        else blk: {
+            const body = if (group - 1 < self.parsed.group_bodies.len)
+                self.parsed.group_bodies[group - 1]
+            else
+                0;
+            if (body == 0) {
+                return self.fail(0, "subroutine call to a non-existent capture group");
+            }
+            break :blk body;
+        };
+        try self.pending.append(self.allocator, .{
+            .child = child,
+            .kind = .call,
+            .width = 0,
+            .min = 0,
+            .max_plus1 = 0,
+            .greedy = 0,
+            .is_repeat = 0,
+            .is_call = 1,
+            .group = group,
+        });
+        return @intCast(self.pending.items.len - 1);
+    }
+
+    fn compileCall(self: *Compiler, node: ast.Node) Error!void {
+        const group = try self.resolveCallTarget(node);
+        if (self.subIndexForCall(group)) |existing| {
+            _ = try self.emit(.call, existing, 0);
+            self.complex = true;
+            return;
+        }
+        try self.call_targets.append(self.allocator, group);
+        const id = try self.newCallSub(group);
+        _ = try self.emit(.call, id, 0);
+        self.complex = true;
+    }
+
+    fn subIndexForCall(self: *Compiler, group: u32) ?u32 {
+        for (self.pending.items, 0..) |pending, i| {
+            if (pending.is_call != 0 and pending.group == group) return @intCast(i);
+        }
+        return null;
+    }
+
+    fn nameGroup(self: *Compiler, name: []const u8) ?u32 {
+        for (self.parsed.names) |entry| {
+            const candidate = self.pattern[entry.offset..][0..entry.len];
+            if (std.mem.eql(u8, candidate, name)) return entry.group;
+        }
+        return null;
+    }
+
+    /// Append a condition name to the runtime name blob so `Cond.name()`
+    /// can read it back; returns the `(offset << 16) | len` pair packed as
+    /// a `u32` offset plus a separate length.
+    fn addCondName(self: *Compiler, name: []const u8) Error!struct { offset: u32, len: u32 } {
+        if (self.names_blob.items.len > std.math.maxInt(u32)) return self.fail(0, "pattern is too complex");
+        const offset: u32 = @intCast(self.names_blob.items.len);
+        try self.names_blob.appendSlice(self.allocator, name);
+        return .{ .offset = offset, .len = @intCast(name.len) };
+    }
+
+    /// Resolve a `(?(condition)` into a runtime `Cond`, validating group
+    /// numbers and names.
+    fn resolveCond(self: *Compiler, node: ast.Node) Error!program.Cond {
+        const kind: ast.CondKind = @enumFromInt(node.p0);
+        const data = self.parsed.cond_data[node.p1];
+        switch (kind) {
+            .group => {
+                if (data.group == 0 or data.group > self.parsed.group_count) {
+                    return self.fail(0, "condition references a non-existent capture group");
+                }
+                return .{ .kind = @intFromEnum(program.CondKind.group), .group = data.group, .name_off = 0, .name_len = 0 };
+            },
+            .r_any => return .{ .kind = @intFromEnum(program.CondKind.r_any), .group = 0, .name_off = 0, .name_len = 0 },
+            .r_group => {
+                // A capture group named "R<n>" turns the condition into a
+                // name test.
+                const raw = self.pattern[data.offset..][0..data.len];
+                if (self.nameGroup(raw) != null) {
+                    const stored = try self.addCondName(raw);
+                    return .{ .kind = @intFromEnum(program.CondKind.name), .group = 0, .name_off = stored.offset, .name_len = stored.len };
+                }
+                if (data.group == 0 or data.group > self.parsed.group_count) {
+                    return self.fail(0, "condition references a non-existent capture group");
+                }
+                return .{ .kind = @intFromEnum(program.CondKind.r_group), .group = data.group, .name_off = 0, .name_len = 0 };
+            },
+            .r_name => {
+                const name = self.pattern[data.offset..][0..data.len];
+                if (self.nameGroup(name) == null) {
+                    return self.fail(0, "condition references an unknown capture group name");
+                }
+                const stored = try self.addCondName(name);
+                return .{ .kind = @intFromEnum(program.CondKind.r_name), .group = 0, .name_off = stored.offset, .name_len = stored.len };
+            },
+            .name => {
+                const name = self.pattern[data.offset..][0..data.len];
+                if (self.nameGroup(name) == null) {
+                    return self.fail(0, "condition references an unknown capture group name");
+                }
+                const stored = try self.addCondName(name);
+                return .{ .kind = @intFromEnum(program.CondKind.name), .group = 0, .name_off = stored.offset, .name_len = stored.len };
+            },
+            .define => return .{ .kind = @intFromEnum(program.CondKind.define), .group = 0, .name_off = 0, .name_len = 0 },
+            .version_eq, .version_ge => {
+                return .{
+                    .kind = if (kind == .version_eq)
+                        @intFromEnum(program.CondKind.version_eq)
+                    else
+                        @intFromEnum(program.CondKind.version_ge),
+                    .group = data.group,
+                    .name_off = 0,
+                    .name_len = 0,
+                };
+            },
+            .assert => unreachable,
+        }
+    }
+
+    fn compileCond(self: *Compiler, index: u32) Error!void {
+        const node = self.parsed.nodes[index];
+        const kind: ast.CondKind = @enumFromInt(node.p0);
+        const children = self.parsed.children[node.p2..][0..node.p3];
+        // children: [assert_child?] yes [no]
+        const branch_offset: usize = if (kind == .assert) 1 else 0;
+        const yes = children[branch_offset];
+        const no: ?u32 = if (children.len > branch_offset + 1) children[branch_offset + 1] else null;
+
+        var cond_index: u32 = 0;
+        var sub_index: u32 = 0;
+        if (kind == .assert) {
+            const assert_node = self.parsed.nodes[children[0]];
+            const ahead = (assert_node.flags & ast.flag_ahead) != 0;
+            const positive = (assert_node.flags & ast.flag_positive) != 0;
+            var width: u32 = 0;
+            var max_width: u32 = 0;
+            if (!ahead) {
+                const range = try self.lookBehindWidth(assert_node);
+                width = @intCast(range.min);
+                max_width = @intCast(range.max orelse range.min);
+            }
+            sub_index = try self.newNode(
+                if (ahead) .look_ahead else .look_behind,
+                assert_node.p0,
+                width,
+            );
+            self.pending.items[sub_index].max_width = max_width;
+            self.pending.items[sub_index].neg = @intFromBool(!positive);
+        } else {
+            const cond = try self.resolveCond(node);
+            try self.conds.append(self.allocator, cond);
+            cond_index = @intCast(self.conds.items.len - 1);
+        }
+
+        // Layout: cond/cond_assert x, y=yes_pc · jmp no_pc · yes · jmp end
+        // · [no] · end
+        const cond_pc = if (kind == .assert)
+            try self.emit(.cond_assert, sub_index, 0)
+        else
+            try self.emit(.cond, cond_index, 0);
+        const jmp_pc = try self.emit(.jmp, 0, 0);
+        const yes_pc = self.nextPc();
+        self.insts.items[cond_pc].y = yes_pc;
+        try self.compileNode(yes);
+        const end_jmp = try self.emit(.jmp, 0, 0);
+        const no_pc = self.nextPc();
+        self.insts.items[jmp_pc].x = no_pc;
+        if (no) |branch| {
+            try self.compileNode(branch);
+        }
+        const end = self.nextPc();
+        self.insts.items[end_jmp].x = end;
+        self.complex = true;
     }
 
     fn compileAlternation(self: *Compiler, branches: []const u32) Error!void {
@@ -233,6 +466,7 @@ const Compiler = struct {
         greedy: bool,
     ) Error!void {
         if (start == end) return;
+        if (self.parsed.utf != 0) return;
         const node = self.parsed.nodes[child];
         const kind: program.RepeatAtomKind = switch (node.tag) {
             ast.tag_literal => .literal,
@@ -376,55 +610,253 @@ const Compiler = struct {
     fn compileLook(self: *Compiler, node: ast.Node) Error!void {
         const ahead = (node.flags & ast.flag_ahead) != 0;
         const positive = (node.flags & ast.flag_positive) != 0;
+        const nonatomic = (node.flags & ast.flag_nonatomic) != 0;
+
+        if (nonatomic) {
+            // Non-atomic positive look-ahead: alternatives stay on the
+            // main backtracking stack, so a later failure can re-enter
+            // the assertion.  Compiled inline: alternatives jump to a
+            // common position-restore point.
+            try self.compileNonAtomicLookahead(node);
+            return;
+        }
+
         var width: u32 = 0;
+        var max_width: u32 = 0;
         if (!ahead) {
-            const fixed = fixedWidth(&self.parsed, node.p0) catch |err| switch (err) {
-                error.PatternTooComplex => return self.tooComplex(node.p1),
-                else => return err,
-            };
-            const w = fixed orelse return self.fail(
-                node.p1,
-                "look-behind must have a fixed byte width (no * or + or back-references)",
-            );
-            if (w > std.math.maxInt(u32)) return self.tooComplex(node.p1);
-            width = @intCast(w);
+            const range = try self.lookBehindWidth(node);
+            width = @intCast(range.min);
+            max_width = @intCast(range.max orelse range.min);
         }
         const id = try self.newNode(
             if (ahead) .look_ahead else .look_behind,
             node.p0,
             width,
         );
+        self.pending.items[id].max_width = max_width;
         _ = try self.emit(.look, id, @intFromBool(!positive));
+    }
+
+    /// Validated minimum/maximum byte width of a look-behind body.  PCRE2
+    /// 10.43+ allows variable-length look-behinds as long as they are
+    /// bounded.
+    fn lookBehindWidth(self: *Compiler, node: ast.Node) Error!WidthRange {
+        var visiting: GroupStack = GroupStack.init({});
+        defer visiting.deinit(self.allocator);
+        const range = try self.widthRange(node.p0, &visiting);
+        const max = range.max orelse
+            return self.fail(node.p1, "look-behind must be bounded (no * or + or unbounded repeats)");
+        if (max > 65535) {
+            return self.fail(node.p1, "look-behind is too long (maximum is 65535 bytes)");
+        }
+        return .{ .min = range.min, .max = max };
+    }
+
+    const WidthRange = struct {
+        min: usize,
+        max: ?usize,
+    };
+
+    /// Groups whose width is currently being computed (recursion guard).
+    /// A small stack with linear membership: comptime evaluation cannot
+    /// use hash maps.
+    const GroupStack = struct {
+        items: std.ArrayList(u32) = .empty,
+
+        fn init(_: void) GroupStack {
+            return .{};
+        }
+
+        fn deinit(self: *GroupStack, allocator: std.mem.Allocator) void {
+            self.items.deinit(allocator);
+        }
+
+        fn contains(self: *GroupStack, group: u32) bool {
+            for (self.items.items) |g| {
+                if (g == group) return true;
+            }
+            return false;
+        }
+
+        fn push(self: *GroupStack, allocator: std.mem.Allocator, group: u32) Error!void {
+            try self.items.append(allocator, group);
+        }
+
+        fn pop(self: *GroupStack) void {
+            _ = self.items.pop();
+        }
+    };
+
+    fn widthRange(
+        self: *Compiler,
+        index: u32,
+        visiting: *GroupStack,
+    ) Error!WidthRange {
+        const node = self.parsed.nodes[index];
+        switch (node.tag) {
+            ast.tag_empty, ast.tag_anchor, ast.tag_look, ast.tag_verb, ast.tag_kreset => return .{ .min = 0, .max = 0 },
+            ast.tag_literal, ast.tag_class, ast.tag_any, ast.tag_any_byte, ast.tag_grapheme => return .{ .min = 1, .max = 1 },
+            ast.tag_group, ast.tag_atomic => return self.widthRange(node.p0, visiting),
+            ast.tag_concat => {
+                var result: WidthRange = .{ .min = 0, .max = 0 };
+                for (self.parsed.children[node.p0..][0..node.p1]) |child| {
+                    const w = try self.widthRange(child, visiting);
+                    result.min += w.min;
+                    if (result.max != null) {
+                        if (w.max) |m| result.max = result.max.? + m else result.max = null;
+                    }
+                }
+                return result;
+            },
+            ast.tag_alternation => {
+                var min: usize = std.math.maxInt(usize);
+                var max: ?usize = 0;
+                for (self.parsed.children[node.p0..][0..node.p1]) |child| {
+                    const w = try self.widthRange(child, visiting);
+                    min = @min(min, w.min);
+                    if (w.max == null) {
+                        max = null;
+                    } else if (max != null) {
+                        max = @max(max.?, w.max.?);
+                    }
+                }
+                return .{ .min = min, .max = max };
+            },
+            ast.tag_repeat => {
+                const base = try self.widthRange(node.p0, visiting);
+                if (ast.repeatMax(node)) |maximum| {
+                    if (maximum == 0) return .{ .min = 0, .max = 0 };
+                    const max = if (base.max) |m| m * maximum else null;
+                    return .{ .min = base.min * node.p1, .max = max };
+                }
+                return .{ .min = base.min * node.p1, .max = null };
+            },
+            ast.tag_backref => {
+                // A back-reference matches exactly the text the referenced
+                // group matched, so its width is the referenced group's.
+                const group = self.backrefGroup(node) orelse
+                    return .{ .min = 0, .max = null };
+                const body = if (group - 1 < self.parsed.group_bodies.len)
+                    self.parsed.group_bodies[group - 1]
+                else
+                    0;
+                if (body == 0) return .{ .min = 0, .max = null };
+                if (visiting.contains(group)) return .{ .min = 0, .max = null };
+                try visiting.push(self.allocator, group);
+                defer visiting.pop();
+                return self.widthRange(body, visiting);
+            },
+            ast.tag_call => {
+                const group = self.parsed.nodes[index].p0;
+                const body = if (group == 0)
+                    self.parsed.root
+                else if (group - 1 < self.parsed.group_bodies.len)
+                    self.parsed.group_bodies[group - 1]
+                else
+                    0;
+                if (group != 0 and body == 0) return .{ .min = 0, .max = null };
+                if (visiting.contains(group)) return .{ .min = 0, .max = null };
+                try visiting.push(self.allocator, group);
+                defer visiting.pop();
+                return self.widthRange(body, visiting);
+            },
+            ast.tag_cond => {
+                const children = self.parsed.children[node.p2..][0..node.p3];
+                const kind: ast.CondKind = @enumFromInt(node.p0);
+                const branches = children[(if (kind == .assert) @as(usize, 1) else 0)..];
+                var min: usize = std.math.maxInt(usize);
+                var max: ?usize = 0;
+                for (branches) |child| {
+                    const w = try self.widthRange(child, visiting);
+                    min = @min(min, w.min);
+                    if (w.max == null) {
+                        max = null;
+                    } else if (max != null) {
+                        max = @max(max.?, w.max.?);
+                    }
+                }
+                return .{ .min = min, .max = max };
+            },
+            else => return .{ .min = 0, .max = null },
+        }
+    }
+
+    fn backrefGroup(self: *Compiler, node: ast.Node) ?u32 {
+        var group = node.p0;
+        if (group == 0) {
+            const name = self.pattern[node.p1..][0..node.p2];
+            group = self.nameGroup(name) orelse return null;
+        }
+        return group;
+    }
+
+    /// `(*napla:...)` / `(?*...)`: a positive look-ahead whose alternatives
+    /// remain on the backtracking stack.  Each alternative jumps to a
+    /// common position-restore point, so a later failure retries the other
+    /// alternatives of the assertion.
+    fn compileNonAtomicLookahead(self: *Compiler, node: ast.Node) Error!void {
+        const slot = try self.newMark();
+        _ = try self.emit(.setmark, slot, 0);
+        const child = self.parsed.nodes[node.p0];
+
+        if (child.tag == ast.tag_alternation) {
+            const branches = self.parsed.children[child.p0..][0..child.p1];
+            var end_jumps: std.ArrayList(u32) = .empty;
+            defer end_jumps.deinit(self.allocator);
+            for (branches, 0..) |branch, i| {
+                if (i + 1 < branches.len) {
+                    const split_pc = try self.emit(.split, 0, 0);
+                    self.insts.items[split_pc].x = self.nextPc();
+                    try self.compileNode(branch);
+                    const jump_pc = try self.emit(.jmp, 0, 0);
+                    try end_jumps.append(self.allocator, jump_pc);
+                    self.insts.items[split_pc].y = self.nextPc();
+                } else {
+                    try self.compileNode(branch);
+                }
+            }
+            const restore = self.nextPc();
+            for (end_jumps.items) |jump_pc| self.insts.items[jump_pc].x = restore;
+            _ = try self.emit(.setpos, slot, 0);
+        } else {
+            try self.compileNode(node.p0);
+            _ = try self.emit(.setpos, slot, 0);
+        }
+        self.complex = true;
     }
 
     fn compileBackref(self: *Compiler, node: ast.Node) Error!void {
         self.has_backrefs = true;
+        const icase = @intFromBool((node.flags & ast.flag_icase) != 0);
         var group = node.p0;
         if (group == 0) {
             const name = self.pattern[node.p1..][0..node.p2];
-            var found = false;
+            var groups: std.ArrayList(u32) = .empty;
+            defer groups.deinit(self.allocator);
             for (self.parsed.names) |entry| {
                 const candidate = self.pattern[entry.offset..][0..entry.len];
                 if (std.mem.eql(u8, candidate, name)) {
-                    group = entry.group;
-                    found = true;
-                    break;
+                    try groups.append(self.allocator, entry.group);
                 }
             }
-            if (!found) {
+            if (groups.items.len == 0) {
                 return self.fail(node.p3, "back-reference to an unknown capture group name");
             }
+            if (groups.items.len > 1) {
+                // Duplicate names (branch reset / (?J)): the first group
+                // that is set wins; resolved at match time.
+                const offset: u32 = @intCast(self.names_blob.items.len);
+                _ = try self.emit(.backref_multi, (offset << 8) | @as(u32, @intCast(name.len)), icase);
+                try self.names_blob.appendSlice(self.allocator, name);
+                return;
+            }
+            group = groups.items[0];
         }
         if (group == 0 or group > self.parsed.group_count) {
             return self.fail(node.p3, "back-reference to a non-existent capture group");
         }
-        _ = try self.emit(
-            .backref,
-            group,
-            @intFromBool((node.flags & ast.flag_icase) != 0),
-        );
+        _ = try self.emit(.backref, group, icase);
     }
-
     fn addClass(self: *Compiler, ranges: []const ast.Range, negated: bool) Error!u32 {
         if (ranges.len > std.math.maxInt(u32)) return self.tooComplex(0);
         const first: u32 = @intCast(self.ranges.items.len);
@@ -474,25 +906,54 @@ const Compiler = struct {
             } else {
                 try self.compileNode(pending.child);
             }
-            _ = try self.emit(.match, 0, 0);
+            // Called sub-programs end with `ret`, which restores captures
+            // to their state at call entry (PCRE2 subroutine semantics).
+            _ = try self.emit(
+                if (pending.is_call != 0) program.Op.ret else program.Op.match,
+                0,
+                0,
+            );
             try self.subs.append(self.allocator, .{
                 .start = start,
                 .end = self.nextPc(),
                 .kind = pending.kind,
                 .width = pending.width,
+                .max_width = pending.max_width,
+                .group = pending.group,
+                .neg = pending.neg,
             });
         }
     }
 
     fn finish(self: *Compiler) Error!program.Program {
+        // The Pike VM advances its shared frontier by one code point per
+        // step in UTF mode, so every consuming instruction must consume
+        // exactly that much.  `\C` (one byte) and `\X` (one grapheme
+        // cluster) can consume a different number of bytes, which would
+        // desynchronize the thread positions from the frontier and corrupt
+        // both the match end and the full-match check.  Route such programs
+        // to the backtracking engine, which tracks positions per thread.
+        if (self.parsed.utf != 0) {
+            for (self.insts.items) |inst| {
+                switch (inst.op) {
+                    .any_byte, .grapheme => {
+                        self.complex = true;
+                        break;
+                    },
+                    else => {},
+                }
+            }
+        }
         return .{
             .insts = try self.insts.toOwnedSlice(self.allocator),
             .classes = try self.classes.toOwnedSlice(self.allocator),
             .ranges = try self.ranges.toOwnedSlice(self.allocator),
             .subs = try self.subs.toOwnedSlice(self.allocator),
+            .conds = try self.conds.toOwnedSlice(self.allocator),
             .fast_repeats = try self.fast_repeats.toOwnedSlice(self.allocator),
             .names = try self.names.toOwnedSlice(self.allocator),
             .names_blob = try self.names_blob.toOwnedSlice(self.allocator),
+            .verb_names = try self.verb_names.toOwnedSlice(self.allocator),
             .prefix = &.{},
             .meta = .{
                 .group_count = self.parsed.group_count,
@@ -507,6 +968,12 @@ const Compiler = struct {
                 .complex = self.complex,
                 .mark_count = self.mark_count,
                 .main_end = self.main_end,
+                .newline = self.parsed.newline,
+                .bsr_anycrlf = self.parsed.bsr_anycrlf,
+                .notempty = self.parsed.notempty,
+                .notempty_atstart = self.parsed.notempty_atstart,
+                .utf = self.parsed.utf,
+                .ucp = self.parsed.ucp,
             },
         };
     }
@@ -547,8 +1014,25 @@ const FirstByteInfo = struct {
     nullable: bool = true,
 };
 
-fn allBytes() ByteSet {
-    return .{ .words = .{ std.math.maxInt(u64), std.math.maxInt(u64), std.math.maxInt(u64), std.math.maxInt(u64) } };
+fn byteInSet(bits: [4]u64, byte: u8) bool {
+    return ((bits[byte >> 6] >> @intCast(byte & 63)) & 1) != 0;
+}
+
+fn allBytesSet() ByteSet {
+    var result = ByteSet{};
+    for (0..256) |raw| result.add(@intCast(raw));
+    return result;
+}
+
+fn anyByteSet(parsed: *const ast.Parsed, dotall: bool) ByteSet {
+    if (dotall) return allBytesSet();
+    const excluded = program.dotExcludedByteSet(@enumFromInt(parsed.newline));
+    var result = ByteSet{};
+    for (0..256) |raw| {
+        const byte: u8 = @intCast(raw);
+        if (!byteInSet(excluded, byte)) result.add(byte);
+    }
+    return result;
 }
 
 fn classByteSet(parsed: *const ast.Parsed, node: ast.Node) ByteSet {
@@ -575,12 +1059,10 @@ fn firstBytesOf(parsed: *const ast.Parsed, index: u32) FirstByteInfo {
         },
         ast.tag_class => return .{ .bytes = classByteSet(parsed, node), .nullable = false },
         ast.tag_any => {
-            var result = FirstByteInfo{ .nullable = false };
-            for (0..256) |raw| {
-                const byte: u8 = @intCast(raw);
-                if ((node.flags & ast.flag_dotall) != 0 or byte != '\n') result.bytes.add(byte);
-            }
-            return result;
+            return .{
+                .bytes = anyByteSet(parsed, (node.flags & ast.flag_dotall) != 0),
+                .nullable = false,
+            };
         },
         ast.tag_group, ast.tag_atomic => return firstBytesOf(parsed, node.p0),
         ast.tag_concat => {
@@ -613,7 +1095,7 @@ fn firstBytesOf(parsed: *const ast.Parsed, index: u32) FirstByteInfo {
             result.nullable = node.p1 == 0 or result.nullable;
             return result;
         },
-        ast.tag_backref => return .{ .bytes = allBytes(), .nullable = true },
+        ast.tag_backref => return .{ .bytes = allBytesSet(), .nullable = true },
         else => return .{},
     }
 }
@@ -637,11 +1119,11 @@ fn requiredBytesOf(parsed: *const ast.Parsed, index: u32) RequiredByteInfo {
             return result;
         },
         ast.tag_any => {
-            var result = RequiredByteInfo{ .valid = true };
-            for (0..256) |raw| {
-                const byte: u8 = @intCast(raw);
-                if ((node.flags & ast.flag_dotall) != 0 or byte != '\n') result.bytes.add(byte);
-            }
+            var result = RequiredByteInfo{
+                .bytes = anyByteSet(parsed, (node.flags & ast.flag_dotall) != 0),
+                .valid = true,
+            };
+            result.valid = result.bytes.count() != 0;
             return result;
         },
         ast.tag_group, ast.tag_atomic => return requiredBytesOf(parsed, node.p0),
@@ -683,7 +1165,12 @@ fn requiredBytesOf(parsed: *const ast.Parsed, index: u32) RequiredByteInfo {
 fn classAcceptsByte(parsed: *const ast.Parsed, node: ast.Node, byte: u8) bool {
     var hit = false;
     for (parsed.ranges[node.p0..][0..node.p1]) |range| {
-        if (byte >= range.lo and byte <= range.hi) {
+        if (unicode.isEncodedProperty(range.lo)) {
+            if (unicode.encodedPropertyMatches(byte, range.lo, false)) {
+                hit = true;
+                break;
+            }
+        } else if (byte >= range.lo and byte <= range.hi) {
             hit = true;
             break;
         }
@@ -691,12 +1178,17 @@ fn classAcceptsByte(parsed: *const ast.Parsed, node: ast.Node, byte: u8) bool {
     if (!hit and (node.flags & ast.flag_icase) != 0 and
         byte < 0x80 and std.ascii.isAlphabetic(byte))
     {
-        const swapped = if (std.ascii.isLower(byte))
+        const swapped: u8 = if (std.ascii.isLower(byte))
             std.ascii.toUpper(byte)
         else
             std.ascii.toLower(byte);
         for (parsed.ranges[node.p0..][0..node.p1]) |range| {
-            if (swapped >= range.lo and swapped <= range.hi) {
+            if (unicode.isEncodedProperty(range.lo)) {
+                if (unicode.encodedPropertyMatches(swapped, range.lo, true)) {
+                    hit = true;
+                    break;
+                }
+            } else if (swapped >= range.lo and swapped <= range.hi) {
                 hit = true;
                 break;
             }
@@ -728,7 +1220,7 @@ fn widthOf(parsed: *const ast.Parsed, index: u32) Error!Width {
     const node = parsed.nodes[index];
     switch (node.tag) {
         ast.tag_empty, ast.tag_anchor, ast.tag_look => return .{ .min = 0, .max = 0 },
-        ast.tag_literal, ast.tag_class, ast.tag_any => return .{ .min = 1, .max = 1 },
+        ast.tag_literal, ast.tag_class, ast.tag_any, ast.tag_any_byte, ast.tag_grapheme => return .{ .min = 1, .max = 1 },
         ast.tag_backref => return .{ .min = 0, .max = null },
         ast.tag_group, ast.tag_atomic => return widthOf(parsed, node.p0),
         ast.tag_concat => {
@@ -778,7 +1270,7 @@ fn fixedWidth(parsed: *const ast.Parsed, index: u32) Error!?usize {
     const node = parsed.nodes[index];
     switch (node.tag) {
         ast.tag_empty, ast.tag_anchor, ast.tag_look => return 0,
-        ast.tag_literal, ast.tag_class, ast.tag_any => return 1,
+        ast.tag_literal, ast.tag_class, ast.tag_any, ast.tag_any_byte, ast.tag_grapheme => return 1,
         ast.tag_backref => return null,
         ast.tag_group, ast.tag_atomic => return fixedWidth(parsed, node.p0),
         ast.tag_concat => {
@@ -819,7 +1311,7 @@ fn fixedWidth(parsed: *const ast.Parsed, index: u32) Error!?usize {
 fn nestingDepth(parsed: *const ast.Parsed, index: u32) u16 {
     const node = parsed.nodes[index];
     const child_depth = switch (node.tag) {
-        ast.tag_empty, ast.tag_literal, ast.tag_class, ast.tag_any, ast.tag_anchor, ast.tag_backref => 0,
+        ast.tag_empty, ast.tag_literal, ast.tag_class, ast.tag_any, ast.tag_any_byte, ast.tag_grapheme, ast.tag_anchor, ast.tag_backref => 0,
         ast.tag_group, ast.tag_atomic => nestingDepth(parsed, node.p0),
         ast.tag_concat, ast.tag_alternation => blk: {
             var depth: u16 = 0;
@@ -879,7 +1371,11 @@ fn collectPrefix(
             if ((node.flags & ast.flag_negated) == 0 and
                 ranges.len == 1 and ranges[0].lo == ranges[0].hi)
             {
-                try builder.add(ranges[0].lo, (node.flags & ast.flag_icase) != 0);
+                if (ranges[0].lo > 0xFF) {
+                    builder.stopped = true;
+                    return false;
+                }
+                try builder.add(@intCast(ranges[0].lo), (node.flags & ast.flag_icase) != 0);
                 return !builder.stopped;
             }
             builder.stopped = true;
@@ -997,6 +1493,8 @@ fn needsBacktrack(parsed: *const ast.Parsed, index: u32) bool {
     const node = parsed.nodes[index];
     return switch (node.tag) {
         ast.tag_backref, ast.tag_atomic => true,
+        ast.tag_verb, ast.tag_call, ast.tag_cond => true,
+        ast.tag_look => (node.flags & ast.flag_nonatomic) != 0 or needsBacktrack(parsed, node.p0),
         ast.tag_repeat => blk: {
             if ((node.flags & ast.flag_possessive) != 0) break :blk true;
             // An unbounded repeat whose body can match empty needs PCRE's
@@ -1008,7 +1506,7 @@ fn needsBacktrack(parsed: *const ast.Parsed, index: u32) bool {
             }
             break :blk needsBacktrack(parsed, node.p0);
         },
-        ast.tag_group, ast.tag_look => needsBacktrack(parsed, node.p0),
+        ast.tag_group => needsBacktrack(parsed, node.p0),
         ast.tag_concat, ast.tag_alternation => blk: {
             for (parsed.children[node.p0..][0..node.p1]) |child| {
                 if (needsBacktrack(parsed, child)) break :blk true;
@@ -1018,7 +1516,6 @@ fn needsBacktrack(parsed: *const ast.Parsed, index: u32) bool {
         else => false,
     };
 }
-
 pub fn compile(
     allocator: std.mem.Allocator,
     pattern: []const u8,
@@ -1058,8 +1555,10 @@ pub fn compile(
 
     var prefix = PrefixBuilder{ .allocator = allocator };
     defer prefix.deinit();
-    _ = try collectPrefix(&parsed, parsed.root, &prefix);
-    result.prefix = try allocator.dupe(u8, prefix.bytes.items);
+    if (parsed.utf == 0) {
+        _ = try collectPrefix(&parsed, parsed.root, &prefix);
+        result.prefix = try allocator.dupe(u8, prefix.bytes.items);
+    }
 
     result.meta.min_width = width.min;
     result.meta.max_width = width.max;
@@ -1067,23 +1566,27 @@ pub fn compile(
     result.meta.anchored_start = anchoredAtStart(&parsed, parsed.root);
     result.meta.literal_only = literalOnly(&parsed, parsed.root) and parsed.group_count == 0;
     result.meta.look_depth = nestingDepth(&parsed, parsed.root);
-    const required = requiredBytesOf(&parsed, parsed.root);
-    if (width.min > 0 and required.valid and required.bytes.count() <= 64) {
-        result.meta.required_bytes = required.bytes.words;
-        result.meta.required_byte_filter = true;
-        if (required.bytes.count() == 1) {
-            for (required.bytes.words, 0..) |word, i| {
-                if (word == 0) continue;
-                result.meta.required_byte = @intCast(i * 64 + @ctz(word));
-                result.meta.required_byte_single = true;
-                break;
+    // Byte-set prefilters assume one byte per character, so they only apply
+    // in byte mode.
+    if (parsed.utf == 0) {
+        const required = requiredBytesOf(&parsed, parsed.root);
+        if (width.min > 0 and required.valid and required.bytes.count() <= 64) {
+            result.meta.required_bytes = required.bytes.words;
+            result.meta.required_byte_filter = true;
+            if (required.bytes.count() == 1) {
+                for (required.bytes.words, 0..) |word, i| {
+                    if (word == 0) continue;
+                    result.meta.required_byte = @intCast(i * 64 + @ctz(word));
+                    result.meta.required_byte_single = true;
+                    break;
+                }
             }
         }
-    }
-    const first = firstBytesOf(&parsed, parsed.root);
-    if (width.min > 0 and first.bytes.count() > 0 and first.bytes.count() <= 64) {
-        result.meta.first_bytes = first.bytes.words;
-        result.meta.first_byte_filter = true;
+        const first = firstBytesOf(&parsed, parsed.root);
+        if (width.min > 0 and first.bytes.count() > 0 and first.bytes.count() <= 64) {
+            result.meta.first_bytes = first.bytes.words;
+            result.meta.first_byte_filter = true;
+        }
     }
     return result;
 }

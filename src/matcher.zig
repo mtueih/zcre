@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const program = @import("program.zig");
+const unicode = @import("unicode.zig");
 
 pub const unset = std.math.maxInt(usize);
 
@@ -307,7 +308,13 @@ const Engine = struct {
                         }
                     },
                     .assert => {
-                        if (!assertHolds(@fromBackingInt(@intCast(inst.x)), self.input, pos, attempt_start)) {
+                        if (!assertHolds(
+                            self.prog,
+                            @fromBackingInt(@intCast(inst.x)),
+                            self.input,
+                            pos,
+                            attempt_start,
+                        )) {
                             break :closure;
                         }
                         pc += 1;
@@ -315,32 +322,51 @@ const Engine = struct {
                     .look => {
                         const sub = self.prog.subs[inst.x];
                         const negated = (inst.y & 1) != 0;
-                        if (sub.kind == .look_behind and pos < sub.width) {
-                            if (negated) {
-                                pc += 1;
-                                continue :closure;
-                            }
-                            break :closure;
-                        }
-                        var sub_start = pos;
+                        var ok = false;
+                        var sub_result: ?ExecResult = null;
                         if (sub.kind == .look_behind) {
-                            sub_start = pos - sub.width;
+                            // Try the longest width first (PCRE2 anchors a
+                            // variable look-behind as far back as it can).
+                            const min_w = sub.width;
+                            const max_w = if (sub.max_width > sub.width) sub.max_width else sub.width;
+                            var w = max_w;
+                            while (true) {
+                                if (program.stepBack(self.input, pos, w, self.prog.meta.utf != 0)) |start_w| {
+                                    sub_result = execute(
+                                        self.prog,
+                                        self.input,
+                                        start_w,
+                                        sub.start,
+                                        .anchored,
+                                        caps,
+                                        self.scratch,
+                                        self.depth + 1,
+                                        null,
+                                    );
+                                    if (sub_result) |r| {
+                                        if (r.end == pos) {
+                                            ok = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (w == min_w) break;
+                                w -= 1;
+                            }
+                        } else {
+                            sub_result = execute(
+                                self.prog,
+                                self.input,
+                                pos,
+                                sub.start,
+                                .anchored,
+                                caps,
+                                self.scratch,
+                                self.depth + 1,
+                                null,
+                            );
+                            ok = sub_result != null;
                         }
-                        const sub_result = execute(
-                            self.prog,
-                            self.input,
-                            sub_start,
-                            sub.start,
-                            .anchored,
-                            caps,
-                            self.scratch,
-                            self.depth + 1,
-                            null,
-                        );
-                        const ok = if (sub_result) |r|
-                            (sub.kind != .look_behind or r.end == pos)
-                        else
-                            false;
                         if (negated) {
                             if (ok) break :closure;
                         } else {
@@ -355,11 +381,11 @@ const Engine = struct {
                         }
                         pc += 1;
                     },
-                    .atomic, .backref => {
+                    .atomic, .backref, .backref_multi, .verb, .call, .ret, .cond, .cond_assert, .setpos => {
                         // Such programs are routed to the backtracking engine.
                         break :closure;
                     },
-                    .literal, .class, .any, .match => {
+                    .literal, .class, .any, .any_byte, .grapheme, .match => {
                         if (list.len >= list.items.len) break :closure;
                         list.items[list.len] = .{
                             .pc = pc,
@@ -410,6 +436,15 @@ const Engine = struct {
             self.nlist.len = 0;
             self.nlist_pool.clear();
 
+            // In UTF mode every thread consumes one code point per step, so
+            // the whole frontier advances by the current character's width.
+            const step: usize = blk: {
+                if (self.prog.meta.utf == 0) break :blk 1;
+                const d = program.decodeAt(self.input, pos, true) orelse break :blk 1;
+                break :blk d.len;
+            };
+            const decoded = program.decodeAt(self.input, pos, self.prog.meta.utf != 0);
+
             var i: usize = 0;
             var stop_processing = false;
             while (i < self.clist.len) : (i += 1) {
@@ -419,53 +454,85 @@ const Engine = struct {
                 switch (inst.op) {
                     .match => {
                         if (mode == .full and pos != self.input.len) continue;
+                        // (*NOTEMPTY): an empty match is never accepted.
+                        if (pos == thread.attempt_start and
+                            (self.prog.meta.notempty != 0 or
+                                (self.prog.meta.notempty_atstart != 0 and thread.attempt_start == 0)))
+                        {
+                            continue;
+                        }
                         self.recordMatch(thread.caps, pos);
                         stop_processing = true;
                     },
                     .literal => {
-                        if (pos >= self.input.len) continue;
+                        const d = decoded orelse continue;
                         const flag = (inst.y & 1) != 0;
-                        if (literalEquals(@intCast(inst.x), self.input[pos], flag)) {
+                        if (literalEquals(inst.x, d.cp, flag, self.prog.meta.utf != 0, self.prog.meta.ucp != 0)) {
                             self.addThread(
                                 &self.nlist,
                                 &self.nlist_pool,
                                 thread.pc + 1,
                                 thread.caps,
-                                pos + 1,
+                                pos + step,
                                 thread.attempt_start,
                                 self.next_gen,
                             );
                         }
                     },
                     .class => {
-                        if (pos >= self.input.len) continue;
+                        const d = decoded orelse continue;
                         const flag = (inst.y & 1) != 0;
-                        if (classMatches(self.prog, inst.x, self.input[pos], flag)) {
+                        if (classMatches(self.prog, inst.x, d.cp, flag)) {
                             self.addThread(
                                 &self.nlist,
                                 &self.nlist_pool,
                                 thread.pc + 1,
                                 thread.caps,
-                                pos + 1,
+                                pos + step,
                                 thread.attempt_start,
                                 self.next_gen,
                             );
                         }
                     },
                     .any => {
-                        if (pos >= self.input.len) continue;
+                        if (decoded == null) continue;
                         const dotall = (inst.y & 1) != 0;
-                        if (dotall or self.input[pos] != '\n') {
+                        if (dotall or !program.dotExcludesCp(self.input, pos, self.prog.meta.newlineConvention(), self.prog.meta.utf != 0)) {
                             self.addThread(
                                 &self.nlist,
                                 &self.nlist_pool,
                                 thread.pc + 1,
                                 thread.caps,
-                                pos + 1,
+                                pos + step,
                                 thread.attempt_start,
                                 self.next_gen,
                             );
                         }
+                    },
+                    .any_byte => {
+                        if (pos >= self.input.len) continue;
+                        self.addThread(
+                            &self.nlist,
+                            &self.nlist_pool,
+                            thread.pc + 1,
+                            thread.caps,
+                            pos + 1,
+                            thread.attempt_start,
+                            self.next_gen,
+                        );
+                    },
+                    .grapheme => {
+                        if (pos >= self.input.len) continue;
+                        const len = program.graphemeLen(self.input, pos, self.prog.meta.utf != 0);
+                        self.addThread(
+                            &self.nlist,
+                            &self.nlist_pool,
+                            thread.pc + 1,
+                            thread.caps,
+                            pos + len,
+                            thread.attempt_start,
+                            self.next_gen,
+                        );
                     },
                     else => {},
                 }
@@ -476,7 +543,7 @@ const Engine = struct {
             if (pos == self.input.len) break;
 
             self.swap();
-            pos += 1;
+            pos += step;
         }
 
         if (!self.matched) return null;
@@ -491,6 +558,9 @@ const BooleanEngine = struct {
     input: []const u8,
     scratch: *Scratch,
     depth: usize,
+    /// When set, `.match` only succeeds at this position (look-behind
+    /// sub-matches must end exactly at the current position).
+    end_anchor: ?usize = null,
     clist: List,
     nlist: List,
     visited: []u32,
@@ -555,7 +625,13 @@ const BooleanEngine = struct {
                     },
                     .save, .setmark, .progress => pc += 1,
                     .assert => {
-                        if (!assertHolds(@fromBackingInt(@intCast(inst.x)), self.input, pos, attempt_start)) {
+                        if (!assertHolds(
+                            self.prog,
+                            @fromBackingInt(@intCast(inst.x)),
+                            self.input,
+                            pos,
+                            attempt_start,
+                        )) {
                             break :closure;
                         }
                         pc += 1;
@@ -563,28 +639,49 @@ const BooleanEngine = struct {
                     .look => {
                         const sub = self.prog.subs[inst.x];
                         const negated = (inst.y & 1) != 0;
-                        if (sub.kind == .look_behind and pos < sub.width) {
-                            if (negated) {
-                                pc += 1;
-                                continue :closure;
+                        var ok = false;
+                        if (sub.kind == .look_behind) {
+                            // Try the longest width first; the sub-match
+                            // must end exactly at the current position.
+                            const min_w = sub.width;
+                            const max_w = if (sub.max_width > sub.width) sub.max_width else sub.width;
+                            var w = max_w;
+                            while (true) {
+                                if (program.stepBack(self.input, pos, w, self.prog.meta.utf != 0)) |start_w| {
+                                    if (executeBoolean(
+                                        self.prog,
+                                        self.input,
+                                        start_w,
+                                        sub.start,
+                                        .anchored,
+                                        self.scratch,
+                                        self.depth + 1,
+                                        pos,
+                                    )) {
+                                        ok = true;
+                                        break;
+                                    }
+                                }
+                                if (w == min_w) break;
+                                w -= 1;
                             }
-                            break :closure;
+                        } else {
+                            ok = executeBoolean(
+                                self.prog,
+                                self.input,
+                                pos,
+                                sub.start,
+                                .anchored,
+                                self.scratch,
+                                self.depth + 1,
+                                null,
+                            );
                         }
-                        const sub_start = if (sub.kind == .look_behind) pos - sub.width else pos;
-                        const sub_ok = executeBoolean(
-                            self.prog,
-                            self.input,
-                            sub_start,
-                            sub.start,
-                            .anchored,
-                            self.scratch,
-                            self.depth + 1,
-                        );
-                        if (sub_ok == negated) break :closure;
+                        if (ok == negated) break :closure;
                         pc += 1;
                     },
-                    .atomic, .backref => break :closure,
-                    .literal, .class, .any, .match => {
+                    .atomic, .backref, .backref_multi, .verb, .call, .ret, .cond, .cond_assert, .setpos => break :closure,
+                    .literal, .class, .any, .any_byte, .grapheme, .match => {
                         if (list.len >= list.items.len) break :closure;
                         list.items[list.len] = .{
                             .pc = pc,
@@ -623,53 +720,93 @@ const BooleanEngine = struct {
             first = false;
             self.nlist.len = 0;
 
+            const step: usize = blk: {
+                if (self.prog.meta.utf == 0) break :blk 1;
+                const d = program.decodeAt(self.input, pos, true) orelse break :blk 1;
+                break :blk d.len;
+            };
+            const decoded = program.decodeAt(self.input, pos, self.prog.meta.utf != 0);
+
             var i: usize = 0;
             while (i < self.clist.len) : (i += 1) {
                 const thread = self.clist.items[i];
                 const inst = self.prog.insts[thread.pc];
                 switch (inst.op) {
                     .match => {
+                        if (self.end_anchor) |anchor| {
+                            if (pos != anchor) continue;
+                        }
                         if (mode != .full or pos == self.input.len) return true;
                     },
                     .literal => {
-                        if (pos < self.input.len and literalEquals(
-                            @intCast(inst.x),
-                            self.input[pos],
-                            (inst.y & 1) != 0,
-                        )) {
-                            self.addThread(
-                                &self.nlist,
-                                thread.pc + 1,
-                                pos + 1,
-                                thread.attempt_start,
-                                self.next_gen,
-                            );
+                        if (decoded) |d| {
+                            if (literalEquals(
+                                inst.x,
+                                d.cp,
+                                (inst.y & 1) != 0,
+                                self.prog.meta.utf != 0,
+                                self.prog.meta.ucp != 0,
+                            )) {
+                                self.addThread(
+                                    &self.nlist,
+                                    thread.pc + 1,
+                                    pos + step,
+                                    thread.attempt_start,
+                                    self.next_gen,
+                                );
+                            }
                         }
                     },
                     .class => {
-                        if (pos < self.input.len and classMatches(
-                            self.prog,
-                            inst.x,
-                            self.input[pos],
-                            (inst.y & 1) != 0,
-                        )) {
-                            self.addThread(
-                                &self.nlist,
-                                thread.pc + 1,
-                                pos + 1,
-                                thread.attempt_start,
-                                self.next_gen,
-                            );
+                        if (decoded) |d| {
+                            if (classMatches(
+                                self.prog,
+                                inst.x,
+                                d.cp,
+                                (inst.y & 1) != 0,
+                            )) {
+                                self.addThread(
+                                    &self.nlist,
+                                    thread.pc + 1,
+                                    pos + step,
+                                    thread.attempt_start,
+                                    self.next_gen,
+                                );
+                            }
                         }
                     },
                     .any => {
-                        if (pos < self.input.len and
-                            ((inst.y & 1) != 0 or self.input[pos] != '\n'))
+                        if (decoded != null and
+                            ((inst.y & 1) != 0 or
+                                !program.dotExcludesCp(self.input, pos, self.prog.meta.newlineConvention(), self.prog.meta.utf != 0)))
                         {
                             self.addThread(
                                 &self.nlist,
                                 thread.pc + 1,
+                                pos + step,
+                                thread.attempt_start,
+                                self.next_gen,
+                            );
+                        }
+                    },
+                    .any_byte => {
+                        if (pos < self.input.len) {
+                            self.addThread(
+                                &self.nlist,
+                                thread.pc + 1,
                                 pos + 1,
+                                thread.attempt_start,
+                                self.next_gen,
+                            );
+                        }
+                    },
+                    .grapheme => {
+                        if (pos < self.input.len) {
+                            const len = program.graphemeLen(self.input, pos, self.prog.meta.utf != 0);
+                            self.addThread(
+                                &self.nlist,
+                                thread.pc + 1,
+                                pos + len,
                                 thread.attempt_start,
                                 self.next_gen,
                             );
@@ -682,7 +819,7 @@ const BooleanEngine = struct {
             if (mode != .search and self.nlist.len == 0) return false;
             if (pos == self.input.len) return false;
             self.swap();
-            pos += 1;
+            pos += step;
         }
     }
 };
@@ -695,62 +832,93 @@ fn executeBoolean(
     mode: Mode,
     scratch: *Scratch,
     depth: usize,
+    end_anchor: ?usize,
 ) bool {
     if (depth >= scratch.layout.levels or start > input.len) return false;
     var engine = BooleanEngine.init(prog, input, scratch, depth);
+    engine.end_anchor = end_anchor;
     return engine.run(pc_start, start, mode);
 }
 
-pub fn literalEquals(pattern_byte: u8, input_byte: u8, icase: bool) bool {
-    if (pattern_byte == input_byte) return true;
+pub fn literalEquals(pattern_cp: u32, input_cp: u32, icase: bool, utf: bool, ucp: bool) bool {
+    if (pattern_cp == input_cp) return true;
     if (!icase) return false;
-    if (pattern_byte >= 0x80 or input_byte >= 0x80) return false;
-    return std.ascii.toLower(pattern_byte) == std.ascii.toLower(input_byte);
+    return program.foldCp(@intCast(pattern_cp), utf, ucp) == program.foldCp(@intCast(input_cp), utf, ucp);
 }
 
-fn classContains(prog: program.View, class_index: u32, byte: u8) bool {
+fn classContains(prog: program.View, class_index: u32, cp: u32, icase: bool) bool {
     const ranges = prog.classRanges(class_index);
     for (ranges) |r| {
-        if (byte >= r.lo and byte <= r.hi) return true;
+        if (unicode.isEncodedProperty(r.lo)) {
+            if (cp <= 0x10FFFF and
+                unicode.encodedPropertyMatches(@intCast(cp), r.lo, icase)) return true;
+        } else if (cp >= r.lo and cp <= r.hi) {
+            return true;
+        }
     }
     return false;
 }
 
-pub fn classMatches(prog: program.View, class_index: u32, byte: u8, icase: bool) bool {
-    const class = prog.classes[class_index];
-    var hit = classContains(prog, class_index, byte);
-    if (!hit and icase and byte < 0x80 and std.ascii.isAlphabetic(byte)) {
-        const swapped = if (std.ascii.isLower(byte))
-            std.ascii.toUpper(byte)
-        else
-            std.ascii.toLower(byte);
-        hit = classContains(prog, class_index, swapped);
+/// True when `cp` is in any plain code-point range (not a property term).
+/// Used when testing case-group variants: properties already handle icase
+/// internally, so variants should only be tested against literal ranges.
+fn classContainsRange(prog: program.View, class_index: u32, cp: u32) bool {
+    const ranges = prog.classRanges(class_index);
+    for (ranges) |r| {
+        if (!unicode.isEncodedProperty(r.lo) and cp >= r.lo and cp <= r.hi) return true;
     }
-    return if (class.negated != 0) !hit else hit;
+    return false;
 }
 
-pub fn assertHolds(kind: program.Assert, input: []const u8, pos: usize, attempt_start: usize) bool {
+pub fn classMatches(prog: program.View, class_index: u32, cp: u32, icase: bool) bool {
+    const class = prog.classes[class_index];
+    if (classContains(prog, class_index, cp, icase)) return class.negated == 0;
+    // PCRE2 10.45: caseless classes test every code point in the subject's
+    // case group against the class's plain code-point ranges.  Property terms
+    // (`\p{...}`) already handle icase semantics inside
+    // `encodedPropertyMatches`; applying variants to them would produce wrong
+    // results (e.g. `(?i)\p{Lowercase}` matching 'A' via its variant 'a').
+    if (icase) {
+        if (unicode.caseGroup(@intCast(cp))) |group| {
+            for (group) |variant| {
+                if (classContainsRange(prog, class_index, variant)) return class.negated == 0;
+            }
+        }
+    }
+    return class.negated != 0;
+}
+
+pub fn assertHolds(
+    prog: program.View,
+    kind: program.Assert,
+    input: []const u8,
+    pos: usize,
+    attempt_start: usize,
+) bool {
+    const newline = prog.meta.newlineConvention();
+    const utf = prog.meta.utf != 0;
     return switch (kind) {
         .begin_text => pos == 0,
         .end_text => pos == input.len,
         .end_text_optional => pos == input.len or
-            (pos + 1 == input.len and input[pos] == '\n'),
-        .begin_line => pos == 0 or input[pos - 1] == '\n',
-        .end_line => pos == input.len or input[pos] == '\n',
-        .word_boundary => isWordBefore(input, pos) != isWordAfter(input, pos),
-        .not_word_boundary => isWordBefore(input, pos) == isWordAfter(input, pos),
+            (pos + program.newlineLenAtCp(input, pos, newline, utf) == input.len),
+        .begin_line => pos == 0 or program.afterNewlineAtCp(input, pos, newline, utf),
+        .end_line => pos == input.len or program.newlineLenAtCp(input, pos, newline, utf) > 0,
+        .word_boundary => isWordBefore(prog, input, pos) != isWordAfter(prog, input, pos),
+        .not_word_boundary => isWordBefore(prog, input, pos) == isWordAfter(prog, input, pos),
         .start_of_match => pos == attempt_start,
     };
 }
 
-fn isWordBefore(input: []const u8, pos: usize) bool {
+fn isWordBefore(prog: program.View, input: []const u8, pos: usize) bool {
     if (pos == 0) return false;
-    return program.isWordByte(input[pos - 1]);
+    const d = program.prevAt(input, pos, prog.meta.utf != 0) orelse return false;
+    return program.isWordCp(d.cp, prog.meta.ucp != 0);
 }
 
-fn isWordAfter(input: []const u8, pos: usize) bool {
-    if (pos >= input.len) return false;
-    return program.isWordByte(input[pos]);
+fn isWordAfter(prog: program.View, input: []const u8, pos: usize) bool {
+    const d = program.decodeAt(input, pos, prog.meta.utf != 0) orelse return false;
+    return program.isWordCp(d.cp, prog.meta.ucp != 0);
 }
 
 /// Run a compiled program.  `caps_out` must have `prog.captureSlotCount()`

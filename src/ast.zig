@@ -7,6 +7,7 @@
 //! time.
 
 const std = @import("std");
+const options = @import("options.zig");
 
 pub const tag_empty: u8 = 0;
 pub const tag_literal: u8 = 1;
@@ -20,6 +21,12 @@ pub const tag_group: u8 = 8;
 pub const tag_look: u8 = 9;
 pub const tag_backref: u8 = 10;
 pub const tag_atomic: u8 = 11;
+pub const tag_verb: u8 = 12;
+pub const tag_call: u8 = 13;
+pub const tag_cond: u8 = 14;
+pub const tag_kreset: u8 = 15;
+pub const tag_any_byte: u8 = 16;
+pub const tag_grapheme: u8 = 17;
 
 pub const flag_icase: u8 = 1 << 0;
 pub const flag_negated: u8 = 1 << 1;
@@ -28,6 +35,7 @@ pub const flag_greedy: u8 = 1 << 0;
 pub const flag_possessive: u8 = 1 << 1;
 pub const flag_ahead: u8 = 1 << 0;
 pub const flag_positive: u8 = 1 << 1;
+pub const flag_nonatomic: u8 = 1 << 2;
 
 /// Unbounded repeat marker stored in `Node.p2` as `max + 1`.
 pub const unbounded: u32 = 0;
@@ -43,9 +51,42 @@ pub const Anchor = enum(u8) {
     start_of_match,
 };
 
+/// Backtracking control verbs (`(*ACCEPT)`, `(*PRUNE)`, ...).
+pub const Verb = enum(u8) {
+    accept,
+    fail,
+    mark,
+    commit,
+    prune,
+    skip,
+    then,
+};
+
+/// Conditional-group condition kinds (`(?(cond)yes|no)`).
+pub const CondKind = enum(u8) {
+    /// Test capture group `p1` has matched.
+    group,
+    /// Test any recursion/subroutine call is active.
+    r_any,
+    /// Test the most recent call is into group `p1`.
+    r_group,
+    /// Test the most recent call is into a group named `p2..p3`.
+    r_name,
+    /// Test a group named `p2..p3` has matched.
+    name,
+    /// Always false; defines subroutines.
+    define,
+    /// Compare the anchored PCRE2 version (`=` form).
+    version_eq,
+    /// Compare the anchored PCRE2 version (`>=` form).
+    version_ge,
+    /// A look-around assertion forms the condition; child 0 is the look node.
+    assert,
+};
+
 pub const Range = extern struct {
-    lo: u8,
-    hi: u8,
+    lo: u32,
+    hi: u32,
 };
 
 /// A node.  The meaning of `p0..p3` depends on `tag`.
@@ -70,8 +111,23 @@ pub const Parsed = struct {
     children: []const u32,
     ranges: []const Range,
     names: []const Name,
+    /// Per-`tag_cond` extra data (name span + group/version number).
+    cond_data: []const Name = &.{},
     root: u32,
     group_count: u32,
+    /// Child node of the first group with each number; index 0 unused.
+    group_bodies: []const u32 = &.{},
+    /// Line-ending convention (`options.Newline` value).
+    newline: u8 = @intFromEnum(options.Newline.lf),
+    /// `\R` restricted to CR/LF/CRLF (`(*BSR_ANYCRLF)`).
+    bsr_anycrlf: u8 = 0,
+    /// `(*NOTEMPTY)` / `(*NOTEMPTY_ATSTART)` match options.
+    notempty: u8 = 0,
+    notempty_atstart: u8 = 0,
+    /// UTF-8 mode (`(*UTF)`).
+    utf: u8 = 0,
+    /// Unicode character properties for `\d`, `\w`, `\s`, `\b` (`(*UCP)`).
+    ucp: u8 = 0,
 };
 
 pub const Arena = struct {
@@ -80,6 +136,10 @@ pub const Arena = struct {
     children: std.ArrayList(u32) = .empty,
     ranges: std.ArrayList(Range) = .empty,
     names: std.ArrayList(Name) = .empty,
+    /// Per-cond extra data: name span (offset/len) and group-or-version
+    /// number, indexed by `tag_cond` node's `p1`.
+    cond_data: std.ArrayList(Name) = .empty,
+    group_bodies: std.ArrayList(u32) = .empty,
 
     pub fn init(allocator: std.mem.Allocator) Arena {
         return .{ .allocator = allocator };
@@ -106,7 +166,7 @@ pub const Arena = struct {
         return self.newNode(tag_empty, 0);
     }
 
-    pub fn literal(self: *Arena, byte: u8, case_insensitive: bool) !u32 {
+    pub fn literal(self: *Arena, byte: u32, case_insensitive: bool) !u32 {
         const index = try self.newNode(tag_literal, if (case_insensitive) flag_icase else 0);
         self.nodes.items[index].p0 = byte;
         return index;
@@ -132,12 +192,19 @@ pub const Arena = struct {
         return .{ .start = start, .len = @intCast(ranges.len) };
     }
 
+    pub fn addCondData(self: *Arena, data: Name) !u32 {
+        try self.cond_data.append(self.allocator, data);
+        return @intCast(self.cond_data.items.len - 1);
+    }
+
     pub fn finish(self: *Arena, root: u32, group_count: u32) !Parsed {
         return .{
             .nodes = try self.nodes.toOwnedSlice(self.allocator),
             .children = try self.children.toOwnedSlice(self.allocator),
             .ranges = try self.ranges.toOwnedSlice(self.allocator),
             .names = try self.names.toOwnedSlice(self.allocator),
+            .cond_data = try self.cond_data.toOwnedSlice(self.allocator),
+            .group_bodies = try self.group_bodies.toOwnedSlice(self.allocator),
             .root = root,
             .group_count = group_count,
         };

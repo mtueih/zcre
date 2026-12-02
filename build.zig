@@ -30,6 +30,11 @@ pub fn build(b: *std.Build) void {
     // optimize mode testable.
     const api_test_roots = [_][]const u8{
         "tests/functional-tests/syntax.zig",
+        "tests/functional-tests/pcre2.zig",
+        "tests/functional-tests/unicode.zig",
+        "tests/functional-tests/unicode_ucp.zig",
+        "tests/functional-tests/unicode_props.zig",
+        "tests/functional-tests/unicode_props2.zig",
         "tests/functional-tests/captures.zig",
         "tests/functional-tests/nullable_parity.zig",
         "tests/functional-tests/runtime.zig",

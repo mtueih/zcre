@@ -1,15 +1,18 @@
 //! Bounded backtracking engine for patterns the Pike VM cannot handle:
-//! back-references, atomic groups / possessive quantifiers, and unbounded
-//! repeats whose body can match empty.  The last class needs PCRE's
-//! "the final empty iteration wins the captures" semantics, which the Pike
-//! VM's per-PC state deduplication cannot reproduce; `setmark`/`progress`
-//! implement the empty-iteration guard here.
+//! back-references, atomic groups / possessive quantifiers, recursion and
+//! subroutine calls, conditional groups, backtracking control verbs,
+//! non-atomic look-aheads, and unbounded repeats whose body can match
+//! empty.  The last class needs PCRE's "the final empty iteration wins the
+//! captures" semantics, which the Pike VM's per-PC state deduplication
+//! cannot reproduce; `setmark`/`progress` implement the empty-iteration
+//! guard here.
 //!
-//! The engine keeps an explicit alternative stack and a capture undo log, so
-//! it never recurses with input length.  It is intentionally separate from
-//! the linear-time Pike VM; ordinary patterns never reach this code.
+//! The engine keeps an explicit alternative stack and a capture undo log,
+//! so it never recurses with input length.  It is intentionally separate
+//! from the linear-time Pike VM; ordinary patterns never reach this code.
 
 const std = @import("std");
+const ast = @import("ast.zig");
 const program = @import("program.zig");
 const matcher = @import("matcher.zig");
 
@@ -23,15 +26,62 @@ pub const LimitedResult = union(enum) {
 
 pub const Mode = enum { search, anchored, full };
 
+/// Maximum subroutine/recursion nesting depth before the engine gives up.
+const max_call_depth = 1000;
+
+/// The PCRE2 release whose semantics zcre anchors; used by `(?(VERSION...)`.
+const pcre2_version: u32 = 10 * 1000 + 49;
+
+const BacktrackFrameKind = enum(u8) { plain, split, verb };
+
 const Frame = struct {
     pc: u32,
     pos: usize,
     log_len: usize,
+    kind: BacktrackFrameKind = .plain,
+    /// For verb frames: the verb name packed as `(offset << 8) | len`.
+    aux: u32 = 0,
+    /// Subroutine-call stack at the time this alternative was pushed.  A
+    /// backtrack restores it so subroutine frames opened since are
+    /// discarded and previously popped ones are re-entered.
+    calls: []CallFrame = &.{},
 };
+const LogKind = enum(u8) { cap, mark };
 
 const LogEntry = struct {
+    kind: LogKind,
     slot: u32,
     old: usize,
+};
+
+const CallFrame = struct {
+    ret_pc: u32,
+    log_len: usize,
+    /// Frame stack height at call entry; verbs popping past this point
+    /// fail the subroutine instead of the enclosing match.
+    frames_floor: usize,
+    group: u32,
+    /// Capture snapshot at call entry.  The undo log can be truncated by
+    /// backtracking frames, so a subroutine return restores from this
+    /// snapshot instead of relying on the log.
+    caps: []usize,
+};
+
+const Mark = struct {
+    name_off: u32,
+    name_len: u32,
+    pos: usize,
+};
+
+const Step = struct { pc: u32, pos: usize };
+
+const VerbEffect = union(enum) {
+    /// The whole attempt fails (or, for COMMIT, the whole search).
+    abort,
+    /// Backtracking resumes at the given point (a (*THEN) alternative).
+    step: Step,
+    /// Keep popping frames (the verb failed a subroutine).
+    keep_popping,
 };
 
 const Runner = struct {
@@ -41,11 +91,23 @@ const Runner = struct {
     caps: []usize,
     frames: std.ArrayList(Frame) = .empty,
     log: std.ArrayList(LogEntry) = .empty,
+    calls: std.ArrayList(CallFrame) = .empty,
+    marks: std.ArrayList(Mark) = .empty,
+    /// Every capture snapshot handed to a call frame.  Snapshots are kept
+    /// alive until the whole match ends because a backtrack can re-enter a
+    /// subroutine whose frame was already popped.
+    snapshots: std.ArrayList([]usize) = .empty,
+    /// Call-stack copies attached to backtracking frames.
+    call_snapshots: std.ArrayList([]CallFrame) = .empty,
     fixed_workspace: bool = false,
     attempt_start: usize = 0,
     epsilon_steps: usize = 0,
     last_pos: usize = 0,
     steps_left: usize = std.math.maxInt(usize),
+    /// Set when (*COMMIT) has been backtracked over at the top level.
+    committed: bool = false,
+    /// Next search start position requested by (*SKIP), if any.
+    skip_to: ?usize = null,
 
     fn init(
         allocator: std.mem.Allocator,
@@ -62,35 +124,86 @@ const Runner = struct {
     }
 
     fn deinit(self: *Runner) void {
-        if (self.fixed_workspace) return;
-        self.frames.deinit(self.allocator);
-        self.log.deinit(self.allocator);
+        for (self.snapshots.items) |snapshot| self.allocator.free(snapshot);
+        for (self.call_snapshots.items) |snapshot| self.allocator.free(snapshot);
+        if (!self.fixed_workspace) {
+            self.frames.deinit(self.allocator);
+            self.log.deinit(self.allocator);
+            self.calls.deinit(self.allocator);
+            self.marks.deinit(self.allocator);
+        }
+        self.snapshots.deinit(self.allocator);
+        self.call_snapshots.deinit(self.allocator);
     }
 
-    fn logSave(self: *Runner, slot: u32, value: usize) Error!void {
-        if (slot >= self.caps.len) return;
-        const entry = LogEntry{ .slot = slot, .old = self.caps[slot] };
+    fn newSnapshot(self: *Runner) Error![]usize {
+        const snapshot = try self.allocator.dupe(usize, self.caps);
+        try self.snapshots.append(self.allocator, snapshot);
+        return snapshot;
+    }
+
+    fn logEntry(self: *Runner, entry: LogEntry) Error!void {
         if (self.fixed_workspace) {
             if (self.log.items.len >= self.log.capacity) return error.OutOfMemory;
             self.log.appendAssumeCapacity(entry);
         } else {
             try self.log.append(self.allocator, entry);
         }
+    }
+
+    fn logSave(self: *Runner, slot: u32, value: usize) Error!void {
+        if (slot >= self.caps.len) return;
+        try self.logEntry(.{ .kind = .cap, .slot = slot, .old = self.caps[slot] });
         self.caps[slot] = value;
+    }
+
+    fn logMark(self: *Runner, name_off: u32, name_len: u32, pos: usize) Error!void {
+        try self.logEntry(.{ .kind = .mark, .slot = 0, .old = self.marks.items.len });
+        if (self.fixed_workspace) {
+            if (self.marks.items.len >= self.marks.capacity) return error.OutOfMemory;
+            self.marks.appendAssumeCapacity(.{ .name_off = name_off, .name_len = name_len, .pos = pos });
+        } else {
+            try self.marks.append(self.allocator, .{ .name_off = name_off, .name_len = name_len, .pos = pos });
+        }
     }
 
     fn restoreTo(self: *Runner, target: usize) void {
         while (self.log.items.len > target) {
             const entry = self.log.pop().?;
-            self.caps[entry.slot] = entry.old;
+            switch (entry.kind) {
+                .cap => {
+                    if (entry.slot < self.caps.len) self.caps[entry.slot] = entry.old;
+                },
+                .mark => self.marks.shrinkRetainingCapacity(entry.old),
+            }
         }
     }
 
+    /// Restore the subroutine-call stack to a saved copy.  Snapshots are
+    /// owned by the runner and stay alive until the match ends.
+    fn restoreCalls(self: *Runner, saved: []const CallFrame) Error!void {
+        self.calls.clearRetainingCapacity();
+        try self.calls.appendSlice(self.allocator, saved);
+    }
     fn pushFrame(self: *Runner, pc: u32, pos: usize) Error!void {
+        return self.pushFrameKind(pc, pos, .plain, 0);
+    }
+
+    fn pushFrameKind(self: *Runner, pc: u32, pos: usize, kind: BacktrackFrameKind, aux: u32) Error!void {
+        // Only snapshot the call stack when a subroutine is active; the
+        // common non-recursive case pays nothing.
+        var calls_copy: []CallFrame = &.{};
+        if (self.calls.items.len > 0) {
+            calls_copy = try self.allocator.dupe(CallFrame, self.calls.items);
+            try self.call_snapshots.append(self.allocator, calls_copy);
+        }
         const frame = Frame{
             .pc = pc,
             .pos = pos,
             .log_len = self.log.items.len,
+            .kind = kind,
+            .aux = aux,
+            .calls = calls_copy,
         };
         if (self.fixed_workspace) {
             if (self.frames.items.len >= self.frames.capacity) return error.OutOfMemory;
@@ -100,11 +213,115 @@ const Runner = struct {
         }
     }
 
-    fn popFrame(self: *Runner) ?Frame {
-        if (self.frames.items.len == 0) return null;
-        const frame = self.frames.pop().?;
-        self.restoreTo(frame.log_len);
-        return frame;
+    /// Backtracking failure: pop frames (applying any verb frames that are
+    /// crossed) and return the point to resume from, or null when the
+    /// attempt is over.
+    fn failure(self: *Runner) Error!?Step {
+        while (self.frames.items.len > 0) {
+            const frame = self.frames.pop().?;
+            self.restoreTo(frame.log_len);
+            try self.restoreCalls(frame.calls);
+            if (frame.kind != .verb) {
+                return .{ .pc = frame.pc, .pos = frame.pos };
+            }
+            switch (try self.applyVerb(frame)) {
+                .abort => return null,
+                .step => |step| return step,
+                .keep_popping => {},
+            }
+        }
+        return null;
+    }
+
+    fn inSubroutine(self: *const Runner) bool {
+        return self.calls.items.len > 0;
+    }
+
+    fn atSubroutineBoundary(self: *const Runner) bool {
+        if (self.calls.items.len == 0) return false;
+        return self.frames.items.len <= self.calls.items[self.calls.items.len - 1].frames_floor;
+    }
+
+    fn verbName(self: *const Runner, aux: u32) []const u8 {
+        const off = aux >> 8;
+        const len = aux & 0xFF;
+        if (off + len > self.prog.verb_names.len) return "";
+        return self.prog.verb_names[off..][0..len];
+    }
+
+    fn marksEqual(self: *const Runner, mark: Mark, name: []const u8) bool {
+        if (mark.name_len != name.len) return false;
+        const off = mark.name_off;
+        if (off + mark.name_len > self.prog.verb_names.len) return false;
+        return std.mem.eql(
+            u8,
+            self.prog.verb_names[off..][0..mark.name_len],
+            name,
+        );
+    }
+
+    /// The action of a backtracking control verb that has been reached by
+    /// unwinding (PCRE2: the verbs do nothing when first encountered and
+    /// act only when a later failure backtracks onto them).
+    fn applyVerb(self: *Runner, frame: Frame) Error!VerbEffect {
+        const verb: ast.Verb = @enumFromInt(@as(u8, @truncate(frame.pc)));
+        switch (verb) {
+            .commit => {
+                if (self.atSubroutineBoundary()) return .keep_popping;
+                self.committed = true;
+                return .abort;
+            },
+            .prune => {
+                if (self.atSubroutineBoundary()) return .keep_popping;
+                return .abort;
+            },
+            .skip => {
+                if (self.atSubroutineBoundary()) return .keep_popping;
+                var skip = frame.pos;
+                const name = self.verbName(frame.aux);
+                if (name.len > 0) {
+                    // The most recent (*MARK:name) on the abandoned path.
+                    var found = false;
+                    var i = self.marks.items.len;
+                    while (i > 0) {
+                        i -= 1;
+                        const mark = self.marks.items[i];
+                        if (self.marksEqual(mark, name)) {
+                            skip = mark.pos;
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) return .abort; // (*SKIP:name) is ignored
+                }
+                if (skip > self.attempt_start) self.skip_to = skip;
+                return .abort;
+            },
+            .then => {
+                const name = self.verbName(frame.aux);
+                _ = name;
+                while (self.frames.items.len > 0) {
+                    if (self.atSubroutineBoundary()) return .keep_popping;
+                    const f = self.frames.items[self.frames.items.len - 1];
+                    _ = self.frames.pop();
+                    self.restoreTo(f.log_len);
+                    if (f.kind == .split) {
+                        return .{ .step = .{ .pc = f.pc, .pos = f.pos } };
+                    }
+                    if (f.kind == .verb) {
+                        switch (try self.applyVerb(f)) {
+                            .abort => return .abort,
+                            .step => |step| return .{ .step = step },
+                            .keep_popping => {},
+                        }
+                        continue;
+                    }
+                }
+                if (self.inSubroutine()) return .keep_popping;
+                return .abort;
+            },
+            else => unreachable,
+        }
     }
 
     fn mergeCaps(self: *Runner, source: []const usize) Error!void {
@@ -117,7 +334,59 @@ const Runner = struct {
     }
 
     fn epsilonLimit(self: *const Runner) usize {
-        return self.prog.insts.len * 16 + 256;
+        // Recursive/subroutine patterns legitimately revisit the same
+        // input position many times (once per recursion level), so the
+        // epsilon budget must scale with the call depth as well.
+        const base = self.prog.insts.len * 16 + 256;
+        const depth_bonus = self.calls.items.len * self.prog.insts.len * 16;
+        return base + depth_bonus;
+    }
+
+    fn groupSet(self: *const Runner, group: u32) bool {
+        const begin = @as(usize, group) * 2;
+        if (begin + 1 >= self.caps.len) return false;
+        return self.caps[begin] != matcher.unset and
+            self.caps[begin + 1] != matcher.unset;
+    }
+
+    fn groupsOfName(self: *const Runner, name: []const u8, cb: anytype) !void {
+        _ = self;
+        _ = name;
+        _ = cb;
+    }
+
+    fn condHolds(self: *const Runner, cond: program.Cond) bool {
+        const kind: program.CondKind = @enumFromInt(cond.kind);
+        switch (kind) {
+            .group => return self.groupSet(cond.group),
+            .r_any => return self.calls.items.len > 0,
+            .r_group => {
+                if (self.calls.items.len == 0) return false;
+                return self.calls.items[self.calls.items.len - 1].group == cond.group;
+            },
+            .r_name => {
+                if (self.calls.items.len == 0) return false;
+                const top = self.calls.items[self.calls.items.len - 1].group;
+                const name = cond.name(self.prog.names_blob);
+                for (self.prog.names) |entry| {
+                    const candidate = self.prog.names_blob[entry.offset..][0..entry.len];
+                    if (std.mem.eql(u8, candidate, name) and entry.group == top) return true;
+                }
+                return false;
+            },
+            .name => {
+                const name = cond.name(self.prog.names_blob);
+                for (self.prog.names) |entry| {
+                    const candidate = self.prog.names_blob[entry.offset..][0..entry.len];
+                    if (!std.mem.eql(u8, candidate, name)) continue;
+                    if (self.groupSet(entry.group)) return true;
+                }
+                return false;
+            },
+            .define => return false,
+            .version_eq => return cond.group == pcre2_version,
+            .version_ge => return pcre2_version >= cond.group,
+        }
     }
 
     fn runFrom(self: *Runner, pc_start: u32, start: usize, must_end: bool) Error!?usize {
@@ -134,9 +403,9 @@ const Runner = struct {
                 self.epsilon_steps = 0;
             }
             if (self.epsilon_steps > self.epsilonLimit()) {
-                const frame = self.popFrame() orelse return null;
-                pc = frame.pc;
-                pos = frame.pos;
+                const st = try self.failure() orelse return null;
+                pc = st.pc;
+                pos = st.pos;
                 self.epsilon_steps = 0;
                 continue;
             }
@@ -148,16 +417,17 @@ const Runner = struct {
                 else
                     @min(available, @as(usize, repeat.max_plus1 - 1));
                 var count: usize = 0;
-                while (count < maximum and fastRepeatMatches(self.prog, repeat, self.input[pos + count])) : (count += 1) {}
+                while (count < maximum and
+                    fastRepeatMatches(self.prog, repeat, self.input, pos + count)) : (count += 1)
+                {}
                 const minimum: usize = repeat.min;
-
                 if (count > self.steps_left) return error.StepLimitExceeded;
                 self.steps_left -= count;
 
                 if (count < minimum) {
-                    const frame = self.popFrame() orelse return null;
-                    pc = frame.pc;
-                    pos = frame.pos;
+                    const st = try self.failure() orelse return null;
+                    pc = st.pc;
+                    pos = st.pos;
                     self.epsilon_steps = 0;
                     continue;
                 }
@@ -194,7 +464,7 @@ const Runner = struct {
                     self.epsilon_steps += 1;
                 },
                 .split => {
-                    try self.pushFrame(inst.y, pos);
+                    try self.pushFrameKind(inst.y, pos, .split, 0);
                     pc = inst.x;
                     self.epsilon_steps += 1;
                 },
@@ -209,6 +479,11 @@ const Runner = struct {
                     pc += 1;
                     self.epsilon_steps += 1;
                 },
+                .setpos => {
+                    if (inst.x < self.caps.len) pos = self.caps[inst.x];
+                    pc += 1;
+                    self.epsilon_steps += 1;
+                },
                 .progress => {
                     // The loop body matched empty: PCRE stops iterating and
                     // keeps this iteration's captures.
@@ -220,10 +495,16 @@ const Runner = struct {
                     self.epsilon_steps += 1;
                 },
                 .assert => {
-                    if (!matcher.assertHolds(@fromBackingInt(@intCast(inst.x)), self.input, pos, self.attempt_start)) {
-                        const frame = self.popFrame() orelse return null;
-                        pc = frame.pc;
-                        pos = frame.pos;
+                    if (!matcher.assertHolds(
+                        self.prog,
+                        @fromBackingInt(@intCast(inst.x)),
+                        self.input,
+                        pos,
+                        self.attempt_start,
+                    )) {
+                        const st = try self.failure() orelse return null;
+                        pc = st.pc;
+                        pos = st.pos;
                         self.epsilon_steps = 0;
                     } else {
                         pc += 1;
@@ -231,26 +512,58 @@ const Runner = struct {
                     }
                 },
                 .literal => {
-                    if (pos >= self.input.len or
-                        !matcher.literalEquals(@intCast(inst.x), self.input[pos], (inst.y & 1) != 0))
+                    const utf = self.prog.meta.utf != 0;
+                    const ucp = self.prog.meta.ucp != 0;
+                    const decoded = program.decodeAt(self.input, pos, utf);
+                    if (decoded != null and
+                        matcher.literalEquals(inst.x, decoded.?.cp, (inst.y & 1) != 0, utf, ucp))
                     {
-                        const frame = self.popFrame() orelse return null;
-                        pc = frame.pc;
-                        pos = frame.pos;
+                        pos += decoded.?.len;
+                        pc += 1;
                         self.epsilon_steps = 0;
                     } else {
-                        pos += 1;
-                        pc += 1;
+                        const st = try self.failure() orelse return null;
+                        pc = st.pc;
+                        pos = st.pos;
                         self.epsilon_steps = 0;
                     }
                 },
                 .class => {
-                    if (pos >= self.input.len or
-                        !matcher.classMatches(self.prog, inst.x, self.input[pos], (inst.y & 1) != 0))
+                    const decoded = program.decodeAt(self.input, pos, self.prog.meta.utf != 0);
+                    if (decoded != null and
+                        matcher.classMatches(self.prog, inst.x, decoded.?.cp, (inst.y & 1) != 0))
                     {
-                        const frame = self.popFrame() orelse return null;
-                        pc = frame.pc;
-                        pos = frame.pos;
+                        pos += decoded.?.len;
+                        pc += 1;
+                        self.epsilon_steps = 0;
+                    } else {
+                        const st = try self.failure() orelse return null;
+                        pc = st.pc;
+                        pos = st.pos;
+                        self.epsilon_steps = 0;
+                    }
+                },
+                .any => {
+                    const decoded = program.decodeAt(self.input, pos, self.prog.meta.utf != 0);
+                    if (decoded != null and
+                        ((inst.y & 1) != 0 or
+                            !program.dotExcludesCp(self.input, pos, self.prog.meta.newlineConvention(), self.prog.meta.utf != 0)))
+                    {
+                        pos += decoded.?.len;
+                        pc += 1;
+                        self.epsilon_steps = 0;
+                    } else {
+                        const st = try self.failure() orelse return null;
+                        pc = st.pc;
+                        pos = st.pos;
+                        self.epsilon_steps = 0;
+                    }
+                },
+                .any_byte => {
+                    if (pos >= self.input.len) {
+                        const st = try self.failure() orelse return null;
+                        pc = st.pc;
+                        pos = st.pos;
                         self.epsilon_steps = 0;
                     } else {
                         pos += 1;
@@ -258,116 +571,123 @@ const Runner = struct {
                         self.epsilon_steps = 0;
                     }
                 },
-                .any => {
-                    if (pos >= self.input.len or
-                        ((inst.y & 1) == 0 and self.input[pos] == '\n'))
-                    {
-                        const frame = self.popFrame() orelse return null;
-                        pc = frame.pc;
-                        pos = frame.pos;
+                .grapheme => {
+                    if (pos >= self.input.len) {
+                        const st = try self.failure() orelse return null;
+                        pc = st.pc;
+                        pos = st.pos;
                         self.epsilon_steps = 0;
                     } else {
-                        pos += 1;
+                        pos += program.graphemeLen(self.input, pos, self.prog.meta.utf != 0);
                         pc += 1;
                         self.epsilon_steps = 0;
                     }
                 },
                 .backref => {
                     const group = inst.x;
-                    const begin_slot = @as(usize, group) * 2;
-                    if (begin_slot + 1 >= self.caps.len) {
-                        const frame = self.popFrame() orelse return null;
-                        pc = frame.pc;
-                        pos = frame.pos;
+                    const matched = try self.matchBackref(group, pos, (inst.y & 1) != 0);
+                    if (matched) |next| {
+                        pos = next;
+                        pc += 1;
+                        self.epsilon_steps = 0;
+                    } else {
+                        const st = try self.failure() orelse return null;
+                        pc = st.pc;
+                        pos = st.pos;
+                        self.epsilon_steps = 0;
+                    }
+                },
+                .backref_multi => {
+                    const off = inst.x >> 8;
+                    const len = inst.x & 0xFF;
+                    if (off + len > self.prog.names_blob.len) {
+                        const st = try self.failure() orelse return null;
+                        pc = st.pc;
+                        pos = st.pos;
                         self.epsilon_steps = 0;
                         continue;
                     }
-                    const begin = self.caps[begin_slot];
-                    const end = self.caps[begin_slot + 1];
-                    if (begin == matcher.unset or end == matcher.unset or begin > end or end > self.input.len) {
-                        const frame = self.popFrame() orelse return null;
-                        pc = frame.pc;
-                        pos = frame.pos;
-                        self.epsilon_steps = 0;
-                        continue;
-                    }
-                    const length = end - begin;
-                    if (pos + length > self.input.len) {
-                        const frame = self.popFrame() orelse return null;
-                        pc = frame.pc;
-                        pos = frame.pos;
-                        self.epsilon_steps = 0;
-                        continue;
-                    }
-                    const icase = (inst.y & 1) != 0;
-                    var ok = true;
-                    for (0..length) |i| {
-                        if (!matcher.literalEquals(self.input[begin + i], self.input[pos + i], icase)) {
-                            ok = false;
+                    const name = self.prog.names_blob[off..][0..len];
+                    var next: ?usize = null;
+                    for (self.prog.names) |entry| {
+                        const candidate = self.prog.names_blob[entry.offset..][0..entry.len];
+                        if (!std.mem.eql(u8, candidate, name)) continue;
+                        // The first group of the name that is set wins.
+                        const begin = @as(usize, entry.group) * 2;
+                        if (begin + 1 >= self.caps.len) continue;
+                        if (self.caps[begin] == matcher.unset or
+                            self.caps[begin + 1] == matcher.unset) continue;
+                        if (try self.matchGroupRange(entry.group, pos, (inst.y & 1) != 0)) |end_pos| {
+                            next = end_pos;
                             break;
                         }
                     }
-                    if (!ok) {
-                        const frame = self.popFrame() orelse return null;
-                        pc = frame.pc;
-                        pos = frame.pos;
+                    if (next) |end_pos| {
+                        pos = end_pos;
+                        pc += 1;
                         self.epsilon_steps = 0;
                     } else {
-                        pos += length;
-                        pc += 1;
+                        const st = try self.failure() orelse return null;
+                        pc = st.pc;
+                        pos = st.pos;
                         self.epsilon_steps = 0;
                     }
                 },
                 .look => {
                     const sub = self.prog.subs[inst.x];
                     const negated = (inst.y & 1) != 0;
-                    if (sub.kind == .look_behind and pos < sub.width) {
-                        if (negated) {
-                            pc += 1;
-                            self.epsilon_steps += 1;
-                            continue;
-                        }
-                        const frame = self.popFrame() orelse return null;
-                        pc = frame.pc;
-                        pos = frame.pos;
-                        self.epsilon_steps = 0;
-                        continue;
-                    }
-                    var sub_start = pos;
+                    var ok = false;
+                    var sub_caps: ?[]usize = null;
                     if (sub.kind == .look_behind) {
-                        sub_start = pos - sub.width;
-                    }
-                    const sub_caps = try self.allocator.dupe(usize, self.caps);
-                    defer self.allocator.free(sub_caps);
-                    var sub_runner = Runner.init(self.allocator, self.prog, self.input, sub_caps);
-                    defer sub_runner.deinit();
-                    sub_runner.attempt_start = sub_start;
-                    const sub_end = try sub_runner.runFrom(sub.start, sub_start, false);
-                    const ok = if (sub_end) |end|
-                        (sub.kind != .look_behind or end == pos)
-                    else
-                        false;
-                    if (negated) {
-                        if (ok) {
-                            const frame = self.popFrame() orelse return null;
-                            pc = frame.pc;
-                            pos = frame.pos;
-                            self.epsilon_steps = 0;
-                        } else {
-                            pc += 1;
-                            self.epsilon_steps += 1;
+                        // Try the longest width first; the sub-match must
+                        // end exactly at the current position.
+                        const min_w = sub.width;
+                        const max_w = if (sub.max_width > sub.width) sub.max_width else sub.width;
+                        var w = max_w;
+                        while (true) {
+                            if (program.stepBack(self.input, pos, w, self.prog.meta.utf != 0)) |start_w| {
+                                const caps_copy = try self.allocator.dupe(usize, self.caps);
+                                var sub_runner = Runner.init(self.allocator, self.prog, self.input, caps_copy);
+                                sub_runner.attempt_start = start_w;
+                                const sub_end = sub_runner.runFrom(sub.start, start_w, false);
+                                sub_runner.deinit();
+                                if (try sub_end) |end| {
+                                    if (end == pos) {
+                                        ok = true;
+                                        sub_caps = caps_copy;
+                                        break;
+                                    }
+                                }
+                                self.allocator.free(caps_copy);
+                            }
+                            if (w == min_w) break;
+                            w -= 1;
                         }
                     } else {
-                        if (!ok) {
-                            const frame = self.popFrame() orelse return null;
-                            pc = frame.pc;
-                            pos = frame.pos;
-                            self.epsilon_steps = 0;
+                        const caps_copy = try self.allocator.dupe(usize, self.caps);
+                        var sub_runner = Runner.init(self.allocator, self.prog, self.input, caps_copy);
+                        sub_runner.attempt_start = pos;
+                        const sub_end = sub_runner.runFrom(sub.start, pos, false);
+                        sub_runner.deinit();
+                        if (try sub_end) |_| {
+                            ok = true;
+                            sub_caps = caps_copy;
                         } else {
-                            try self.mergeCaps(sub_caps);
-                            pc += 1;
-                            self.epsilon_steps += 1;
+                            self.allocator.free(caps_copy);
                         }
+                    }
+                    if (sub_caps) |caps_copy| {
+                        defer self.allocator.free(caps_copy);
+                        if (!negated) try self.mergeCaps(caps_copy);
+                    }
+                    if (ok == negated) {
+                        const st = try self.failure() orelse return null;
+                        pc = st.pc;
+                        pos = st.pos;
+                        self.epsilon_steps = 0;
+                    } else {
+                        pc += 1;
+                        self.epsilon_steps += 1;
                     }
                 },
                 .atomic => {
@@ -378,9 +698,9 @@ const Runner = struct {
                     defer sub_runner.deinit();
                     sub_runner.attempt_start = self.attempt_start;
                     const sub_end = try sub_runner.runFrom(sub.start, pos, false) orelse {
-                        const frame = self.popFrame() orelse return null;
-                        pc = frame.pc;
-                        pos = frame.pos;
+                        const st = try self.failure() orelse return null;
+                        pc = st.pc;
+                        pos = st.pos;
                         self.epsilon_steps = 0;
                         continue;
                     };
@@ -389,11 +709,148 @@ const Runner = struct {
                     pc += 1;
                     self.epsilon_steps = 0;
                 },
+                .call => {
+                    const sub = self.prog.subs[inst.x];
+                    if (self.calls.items.len >= max_call_depth) return error.StepLimitExceeded;
+                    const snapshot = try self.newSnapshot();
+                    try self.calls.append(self.allocator, .{
+                        .ret_pc = pc + 1,
+                        .log_len = self.log.items.len,
+                        .frames_floor = self.frames.items.len,
+                        .group = sub.group,
+                        .caps = snapshot,
+                    });
+                    pc = sub.start;
+                    self.epsilon_steps += 1;
+                },
+                .ret => {
+                    if (self.calls.items.len == 0) return null;
+                    const call = self.calls.pop().?;
+                    // Captures revert to the state at call entry, matching
+                    // PCRE2 subroutine semantics.  The call frame itself is
+                    // restored by a backtracking frame's call snapshot.
+                    const limit = @min(self.caps.len, call.caps.len);
+                    for (0..limit) |slot| {
+                        if (self.caps[slot] != call.caps[slot]) {
+                            try self.logSave(@intCast(slot), call.caps[slot]);
+                        }
+                    }
+                    pc = call.ret_pc;
+                    self.epsilon_steps += 1;
+                },
+                .verb => {
+                    const verb: ast.Verb = @enumFromInt(@as(u8, @truncate(inst.x)));
+                    switch (verb) {
+                        .accept => {
+                            if (self.calls.items.len > 0) {
+                                // End only the innermost subroutine call.
+                                const call = self.calls.pop().?;
+                                self.restoreTo(call.log_len);
+                                pc = call.ret_pc;
+                                self.epsilon_steps += 1;
+                            } else {
+                                // Accepting ends the match here.  The overall
+                                // capture is closed at the current position,
+                                // because the trailing `save` that closes it
+                                // has not run yet.
+                                if (self.caps.len > 1) self.caps[1] = pos;
+                                return pos;
+                            }
+                        },
+                        .fail => {
+                            const st = try self.failure() orelse return null;
+                            pc = st.pc;
+                            pos = st.pos;
+                            self.epsilon_steps = 0;
+                        },
+                        .mark => {
+                            try self.logMark(inst.y >> 8, inst.y & 0xFF, pos);
+                            pc += 1;
+                            self.epsilon_steps += 1;
+                        },
+                        else => {
+                            // commit/prune/skip/then are inert when first
+                            // encountered; a verb frame makes them act when
+                            // a later failure backtracks across them.
+                            try self.pushFrameKind(@intFromEnum(verb), pos, .verb, inst.y);
+                            pc += 1;
+                            self.epsilon_steps += 1;
+                        },
+                    }
+                },
+                .cond => {
+                    const cond = self.prog.conds[inst.x];
+                    if (self.condHolds(cond)) {
+                        pc = inst.y;
+                    } else {
+                        pc += 1;
+                    }
+                    self.epsilon_steps += 1;
+                },
+                .cond_assert => {
+                    const sub = self.prog.subs[inst.x];
+                    var ok = false;
+                    var caps_copy: ?[]usize = null;
+                    if (sub.kind == .look_behind) {
+                        const min_w = sub.width;
+                        const max_w = if (sub.max_width > sub.width) sub.max_width else sub.width;
+                        var w = max_w;
+                        while (true) {
+                            if (program.stepBack(self.input, pos, w, self.prog.meta.utf != 0)) |start_w| {
+                                const copy = try self.allocator.dupe(usize, self.caps);
+                                var sub_runner = Runner.init(self.allocator, self.prog, self.input, copy);
+                                sub_runner.attempt_start = start_w;
+                                const sub_end = sub_runner.runFrom(sub.start, start_w, false);
+                                sub_runner.deinit();
+                                if (try sub_end) |end| {
+                                    if (end == pos) {
+                                        ok = true;
+                                        caps_copy = copy;
+                                        break;
+                                    }
+                                }
+                                self.allocator.free(copy);
+                            }
+                            if (w == min_w) break;
+                            w -= 1;
+                        }
+                    } else {
+                        const copy = try self.allocator.dupe(usize, self.caps);
+                        var sub_runner = Runner.init(self.allocator, self.prog, self.input, copy);
+                        sub_runner.attempt_start = pos;
+                        const sub_end = sub_runner.runFrom(sub.start, pos, false);
+                        sub_runner.deinit();
+                        if (try sub_end) |end| {
+                            ok = true;
+                            _ = end;
+                            caps_copy = copy;
+                        } else {
+                            self.allocator.free(copy);
+                        }
+                    }
+                    // Captures from an assertion condition are retained
+                    // whether it succeeds or fails (PCRE2).
+                    if (caps_copy) |copy| {
+                        defer self.allocator.free(copy);
+                        try self.mergeCaps(copy);
+                    }
+                    const cond_true = if (sub.neg != 0) !ok else ok;
+                    pc = if (cond_true) inst.y else pc + 1;
+                    self.epsilon_steps += 1;
+                },
                 .match => {
                     if (must_end and pos != self.input.len) {
-                        const frame = self.popFrame() orelse return null;
-                        pc = frame.pc;
-                        pos = frame.pos;
+                        const st = try self.failure() orelse return null;
+                        pc = st.pc;
+                        pos = st.pos;
+                        self.epsilon_steps = 0;
+                    } else if (pos == self.attempt_start and
+                        (self.prog.meta.notempty != 0 or
+                            (self.prog.meta.notempty_atstart != 0 and self.attempt_start == 0)))
+                    {
+                        const st = try self.failure() orelse return null;
+                        pc = st.pc;
+                        pos = st.pos;
                         self.epsilon_steps = 0;
                     } else {
                         return pos;
@@ -402,13 +859,56 @@ const Runner = struct {
             }
         }
     }
+
+    fn matchBackref(self: *Runner, group: u32, pos: usize, icase: bool) Error!?usize {
+        return self.matchGroupRange(group, pos, icase);
+    }
+
+    fn matchGroupRange(self: *Runner, group: u32, pos: usize, icase: bool) Error!?usize {
+        const begin_slot = @as(usize, group) * 2;
+        if (begin_slot + 1 >= self.caps.len) return null;
+        const begin = self.caps[begin_slot];
+        const end = self.caps[begin_slot + 1];
+        if (begin == matcher.unset or end == matcher.unset or begin > end or end > self.input.len) {
+            return null;
+        }
+        const length = end - begin;
+        if (pos + length > self.input.len) return null;
+        const utf = self.prog.meta.utf != 0;
+        const ucp = self.prog.meta.ucp != 0;
+        if (!icase) {
+            // UTF-8 is canonical, so byte equality is code point equality.
+            if (!std.mem.eql(u8, self.input[begin..end], self.input[pos..][0..length])) return null;
+            return pos + length;
+        }
+        if (!utf and !ucp) {
+            for (0..length) |i| {
+                if (!matcher.literalEquals(self.input[begin + i], self.input[pos + i], true, false, false)) {
+                    return null;
+                }
+            }
+            return pos + length;
+        }
+        // Compare character by character with Unicode case folding.
+        var src = begin;
+        var dst = pos;
+        while (src < end) {
+            const a = program.decodeAt(self.input, src, utf) orelse return null;
+            const b = program.decodeAt(self.input, dst, utf) orelse return null;
+            if (program.foldCp(a.cp, utf, ucp) != program.foldCp(b.cp, utf, ucp)) return null;
+            src += a.len;
+            dst += b.len;
+        }
+        return dst;
+    }
 };
 
-fn fastRepeatMatches(prog: program.View, repeat: program.FastRepeat, byte: u8) bool {
+fn fastRepeatMatches(prog: program.View, repeat: program.FastRepeat, input: []const u8, pos: usize) bool {
     return switch (repeat.atom_kind) {
-        .literal => matcher.literalEquals(@intCast(repeat.atom_x), byte, (repeat.atom_y & 1) != 0),
-        .class => matcher.classMatches(prog, repeat.atom_x, byte, (repeat.atom_y & 1) != 0),
-        .any => (repeat.atom_y & 1) != 0 or byte != '\n',
+        .literal => matcher.literalEquals(repeat.atom_x, input[pos], (repeat.atom_y & 1) != 0, prog.meta.utf != 0, prog.meta.ucp != 0),
+        .class => matcher.classMatches(prog, repeat.atom_x, input[pos], (repeat.atom_y & 1) != 0),
+        .any => (repeat.atom_y & 1) != 0 or
+            !program.dotExcludes(input, pos, prog.meta.newlineConvention()),
     };
 }
 
@@ -420,6 +920,7 @@ fn fastRepeatMatches(prog: program.View, repeat: program.FastRepeat, byte: u8) b
 pub fn canExpand(comptime prog: program.View) bool {
     @setEvalBranchQuota(100_000);
     if (prog.meta.complex or prog.meta.look_depth != 0 or prog.meta.mark_count != 0) return false;
+    if (prog.meta.utf != 0) return false;
     if (prog.insts.len > 64) return false;
     const covered = comptime repeatCoverage(prog);
     for (prog.insts, 0..) |inst, i| {
@@ -497,8 +998,13 @@ fn atomBytes(
                 setByte(&bits, @intCast(i));
             }
         },
-        .any => for (0..256) |i| {
-            if ((y & 1) != 0 or i != '\n') setByte(&bits, @intCast(i));
+        .any => {
+            const excluded = comptime program.dotExcludedByteSet(prog.meta.newlineConvention());
+            for (0..256) |i| {
+                if ((y & 1) != 0 or !byteInSet(excluded, @intCast(i))) {
+                    setByte(&bits, @intCast(i));
+                }
+            }
         },
     }
     return bits;
@@ -651,23 +1157,29 @@ fn AcyclicRunner(comptime prog: program.View, comptime track: bool) type {
         }
 
         inline fn literalMatches(comptime inst: program.Inst, byte: u8) bool {
-            const expected: u8 = @intCast(inst.x);
-            if (comptime (inst.y & 1) == 0) return byte == expected;
-            return matcher.literalEquals(expected, byte, true);
+            const expected: u32 = inst.x;
+            if (comptime (inst.y & 1) == 0) return @as(u32, byte) == expected;
+            return matcher.literalEquals(expected, byte, true, prog.meta.utf != 0, prog.meta.ucp != 0);
         }
 
         inline fn repeatMatches(comptime repeat: program.FastRepeat, byte: u8) bool {
             return switch (repeat.atom_kind) {
                 .literal => blk: {
-                    const expected: u8 = @intCast(repeat.atom_x);
-                    if (comptime (repeat.atom_y & 1) == 0) break :blk byte == expected;
-                    break :blk matcher.literalEquals(expected, byte, true);
+                    const expected: u32 = repeat.atom_x;
+                    if (comptime (repeat.atom_y & 1) == 0) break :blk @as(u32, byte) == expected;
+                    break :blk matcher.literalEquals(expected, byte, true, prog.meta.utf != 0, prog.meta.ucp != 0);
                 },
                 .class => containsBit(
                     class_bits[repeat.atom_x][@intFromBool((repeat.atom_y & 1) != 0)],
                     byte,
                 ),
-                .any => (repeat.atom_y & 1) != 0 or byte != '\n',
+                .any => blk: {
+                    if (comptime (repeat.atom_y & 1) != 0) break :blk true;
+                    const excluded = comptime program.dotExcludedByteSet(
+                        prog.meta.newlineConvention(),
+                    );
+                    break :blk !containsBit(excluded, byte);
+                },
             };
         }
 
@@ -805,7 +1317,10 @@ fn AcyclicRunner(comptime prog: program.View, comptime track: bool) type {
                     return self.step(pc + 1, pos + 1);
                 },
                 .any => {
-                    if (pos >= self.input.len or ((inst.y & 1) == 0 and self.input[pos] == '\n')) {
+                    if (pos >= self.input.len or
+                        ((inst.y & 1) == 0 and
+                            program.dotExcludes(self.input, pos, prog.meta.newlineConvention())))
+                    {
                         return self.failure();
                     }
                     return self.step(pc + 1, pos + 1);
@@ -821,6 +1336,7 @@ fn AcyclicRunner(comptime prog: program.View, comptime track: bool) type {
                 },
                 .assert => {
                     if (!matcher.assertHolds(
+                        prog,
                         @fromBackingInt(@intCast(inst.x)),
                         self.input,
                         pos,
@@ -1079,12 +1595,28 @@ fn runWith(
     var runner = Runner.init(allocator, prog, input, caps);
     defer runner.deinit();
     var pos = start;
-    while (pos <= input.len) : (pos += 1) {
+    runner.committed = false;
+    while (pos <= input.len) {
         @memset(caps, matcher.unset);
         runner.frames.clearRetainingCapacity();
         runner.log.clearRetainingCapacity();
+        runner.calls.clearRetainingCapacity();
+        runner.marks.clearRetainingCapacity();
         runner.attempt_start = pos;
+        runner.skip_to = null;
         if (try runner.runFrom(0, pos, false)) |end| return end;
+        if (runner.committed) return null;
+        if (runner.skip_to) |skip| {
+            // (*SKIP): the next attempt starts at the verb/mark position.
+            pos = if (skip > pos) skip else pos + 1;
+        } else if (prog.meta.utf != 0) {
+            // In UTF mode a match may only start on a code point boundary,
+            // so the next attempt advances by one code point, not one byte.
+            const d = program.decodeAt(input, pos, true) orelse break;
+            pos += d.len;
+        } else {
+            pos += 1;
+        }
     }
     return null;
 }
@@ -1144,6 +1676,8 @@ test "expanded fast path covers unrolled repeats" {
         },
         .names = &.{},
         .names_blob = "",
+        .verb_names = "",
+        .conds = &.{},
         .prefix = "",
         .meta = .{
             .group_count = 1,

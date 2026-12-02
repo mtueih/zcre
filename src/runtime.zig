@@ -320,8 +320,10 @@ pub const RuntimeRegex = struct {
 
         if (mode == .full) {
             if (input.len < self.program.meta.min_width) return null;
-            if (self.program.meta.max_width) |max_width| {
-                if (input.len > max_width) return null;
+            if (self.program.meta.utf == 0) {
+                if (self.program.meta.max_width) |max_width| {
+                    if (input.len > max_width) return null;
+                }
             }
         }
 
