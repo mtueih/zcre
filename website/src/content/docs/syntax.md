@@ -209,6 +209,7 @@ complexity, not results.
   error).
 - Recursion, subroutine calls, and backtracking control verbs run on the
   backtracking engine, not the Pike VM.
-- Callouts (`(?C...)`) are not yet supported.
+- Callouts (`(?C...)`) are supported in the runtime path via
+  `RuntimeRegex.setCallout`; the comptime path silently ignores them.
 - `Options.max_instructions` limits parser/compiler expansion; zero selects
   the default limit.

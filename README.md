@@ -34,7 +34,7 @@ code-point matching, Unicode property escapes, and grapheme clusters.
 - **Verified against PCRE2 10.49.** A differential suite
   (`tests/differential-tests/differential.py`) combines a curated syntax catalog with a deterministic supplemental corpus.
                   <!-- differential-results:start -->
-  Differential testing is pinned to **PCRE2 10.49**. The curated syntax matrix covers **17 supported** syntax families and keeps **4 unsupported** families visible as placeholders. CI currently runs **9,162 executed comparisons with 0 mismatches**, plus **6 explicit skipped placeholders** for syntax that zcre does not yet support.
+  Differential testing is pinned to **PCRE2 10.49**. The curated syntax matrix covers **17 supported** syntax families and keeps **4 constructs** visible as explicit skipped placeholders. CI currently runs **9,162 executed comparisons with 0 mismatches**.
   <!-- differential-results:end -->
 - **Matched against CTRE.** Paired benchmarks (`tests/benchmark-tests/`) run identical
   workloads in both engines on the same machine and verify that both agree on
@@ -279,7 +279,9 @@ offset when compilation fails.
   `VERSION` conditions
 - Backtracking control verbs: `(*ACCEPT)`, `(*FAIL)`, `(*COMMIT)`,
   `(*PRUNE)`, `(*SKIP)`, `(*THEN)`, `(*MARK:name)`
-- `\K` match start reset
+- Callouts `(?C)` / `(?C123)` / `(?C"name")` — runtime path via
+  `RuntimeRegex.setCallout`; comptime path ignores them
+- Non-atomic look-behinds `(?*<=...)` / `(*naplb:...)`
 - Inline flags `i`, `m`, `s`, `x`, `xx` (extended-more), `U` (ungreedy),
   `n` (no auto-capture), and `J` (duplicate names), including scoped forms
   such as `(?i:...)` and the reset form `(?^)`
@@ -298,7 +300,8 @@ By default, matching is byte-oriented: `.` and classes consume one byte at a
 time, and `\w`, `\b`, and case folding use ASCII semantics. `(*UTF)` switches
 to code-point mode; `(*UCP)` adds Unicode property semantics to the shorthand
 classes. Look-behind must be finite (variable-width is accepted; unbounded is
-an error). Callouts (`(?C...)`) are not yet supported.
+an error). POSIX collating elements (`[[.name.]]`) and equivalence classes
+(`[[=name=]]`) are rejected, matching PCRE2 10.49's behavior.
 
 ## Project layout
 

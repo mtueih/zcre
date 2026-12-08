@@ -72,6 +72,10 @@ Everything listed on the [Syntax Reference](/syntax/) page, in particular:
   script, script extensions `scx:`, binary properties, and Bidi class),
   and grapheme clusters `\X` — available in UTF mode (`(*UTF)` or
   `Options.utf`)
+- Callouts `(?C)` / `(?C123)` / `(?C"name")` — supported in the runtime
+  path via `RuntimeRegex.setCallout`; silently ignored in the comptime
+  path (functions cannot be called at comptime)
+- Non-atomic look-behinds `(?*<=...)` / `(*naplb:...)`
 - `(*UTF)` / `(*UCP)` mode switches; Unicode-aware `\w`, `\d`, `\s`, `\b`
   and case-insensitive matching under `(*UCP)`
 - Newline conventions: `(*CR)`, `(*LF)`, `(*CRLF)`, `(*ANYCRLF)`, `(*ANY)`,
@@ -89,9 +93,8 @@ coverage story:
 
 | Construct | Note |
 |---|---|
-| `(?C...)` | Callouts — requires a callback API; expected to be runtime-only, the one construct where the compile-time path may trail |
-| `[[.name.]]` | POSIX collating elements are currently rejected explicitly |
-| `[[=name=]]` | POSIX equivalence classes are currently rejected explicitly |
+| `[[.name.]]` | POSIX collating elements — PCRE2 10.49 itself rejects these (error 113); zcre rejects them with a PCRE2-compatible error message |
+| `[[=name=]]` | POSIX equivalence classes — PCRE2 10.49 itself rejects these (error 113); zcre rejects them with a PCRE2-compatible error message |
 
 Everything else in the pinned PCRE2 syntax is either listed under [Supported](#supported)
 above or accepted as a compatibility no-op (for example `(*NO_AUTO_POSSESS)`,

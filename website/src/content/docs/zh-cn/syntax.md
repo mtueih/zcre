@@ -121,6 +121,20 @@ zcre 实现了一个实用的 PCRE/Perl 子集。普通模式由 Pike VM 以 lef
 
 动词不能被量词修饰。
 
+## Callout
+
+| 语法 | 含义 |
+|---|---|
+| `(?C)` | 匿名 callout，编号 0 |
+| `(?C123)` | 编号 callout，编号 123 |
+| `(?C"name")` | 命名 callout，字符串名 |
+
+Callout 是零宽度断言，本身不消耗字符。在运行期路径（`RuntimeRegex`）中，
+通过 `re.setCallout(callback)` 注册回调，引擎每次经过 callout 位置时调用
+该回调；回调返回 `.keep_going` 继续匹配，返回 `.fail` 中止当前匹配尝试。
+在编译期路径（`zcre.regex`）中，callout 被静默忽略（comptime 下无法调用
+用户函数）。
+
 ## 非原子前瞻
 
 | 语法 | 含义 |
@@ -199,5 +213,5 @@ zcre 实现了一个实用的 PCRE/Perl 子集。普通模式由 Pike VM 以 lef
   `\d`、`\s` 使用 Unicode 语义。
 - 后行可以是变宽，但不能是无界（`(?<=a*)` 是错误）。
 - 递归、子程序调用与回溯控制动词运行在回溯引擎上，不走 Pike VM。
-- Callout（`(?C...)`）暂不支持。
+- Callout（`(?C...)`）在运行期路径通过 `setCallout` 支持；编译期路径忽略。
 - `Options.max_instructions` 限制解析/编译展开规模；零表示使用默认上限。
