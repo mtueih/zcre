@@ -112,20 +112,20 @@ differential test), not here.
 <!-- benchmark-results:start -->
 | platform | scenario | zcre (ms) | CTRE (ms) | zcre / CTRE |
 |---|---|---:|---:|---:|
-| macos-latest | bool-dense | 57 | 75 | 0.76 |
-| macos-latest | captures-dense | 80 | 77 | 1.04 |
-| macos-latest | bool-sparse | 83 | 106 | 0.78 |
-| macos-latest | captures-sparse | 77 | 149 | 0.52 |
-| ubuntu-latest | bool-dense | 39 | 28 | 1.39 |
-| ubuntu-latest | captures-dense | 59 | 36 | 1.64 |
-| ubuntu-latest | bool-sparse | 58 | 55 | 1.05 |
-| ubuntu-latest | captures-sparse | 75 | 65 | 1.15 |
-| windows-latest | bool-dense | 60 | 65 | 0.92 |
-| windows-latest | captures-dense | 65 | 216 | 0.30 |
-| windows-latest | bool-sparse | 82 | 119 | 0.69 |
-| windows-latest | captures-sparse | 76 | 430 | 0.18 |
+| macos-latest | bool-dense | 55 | 57 | 0.96 |
+| macos-latest | captures-dense | 58 | 65 | 0.89 |
+| macos-latest | bool-sparse | 68 | 100 | 0.68 |
+| macos-latest | captures-sparse | 76 | 114 | 0.67 |
+| ubuntu-latest | bool-dense | 26 | 18 | 1.44 |
+| ubuntu-latest | captures-dense | 31 | 27 | 1.15 |
+| ubuntu-latest | bool-sparse | 42 | 31 | 1.35 |
+| ubuntu-latest | captures-sparse | 40 | 48 | 0.83 |
+| windows-latest | bool-dense | 27 | 24 | 1.12 |
+| windows-latest | captures-dense | 32 | 135 | 0.24 |
+| windows-latest | bool-sparse | 41 | 47 | 0.87 |
+| windows-latest | captures-sparse | 42 | 276 | 0.15 |
 
-_Generated 2026-12-01T06:12Z · commit `6beb9834` · full report: [benchmark-results.md](website/data/benchmark-results.md)_
+_Generated 2026-12-08T03:48Z · commit `9fa363a6` · full report: [benchmark-results.md](website/data/benchmark-results.md)_
 <!-- benchmark-results:end -->
 
 
