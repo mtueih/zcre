@@ -385,6 +385,11 @@ const Engine = struct {
                         // Such programs are routed to the backtracking engine.
                         break :closure;
                     },
+                    .callout => {
+                        // Callouts are zero-width no-ops in the Pike VM
+                        // (callbacks can only fire in the backtrack engine).
+                        pc += 1;
+                    },
                     .literal, .class, .any, .any_byte, .grapheme, .match => {
                         if (list.len >= list.items.len) break :closure;
                         list.items[list.len] = .{
@@ -681,6 +686,7 @@ const BooleanEngine = struct {
                         pc += 1;
                     },
                     .atomic, .backref, .backref_multi, .verb, .call, .ret, .cond, .cond_assert, .setpos => break :closure,
+                    .callout => pc += 1,
                     .literal, .class, .any, .any_byte, .grapheme, .match => {
                         if (list.len >= list.items.len) break :closure;
                         list.items[list.len] = .{

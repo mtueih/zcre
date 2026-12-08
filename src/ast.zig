@@ -27,6 +27,7 @@ pub const tag_cond: u8 = 14;
 pub const tag_kreset: u8 = 15;
 pub const tag_any_byte: u8 = 16;
 pub const tag_grapheme: u8 = 17;
+pub const tag_callout: u8 = 18;
 
 pub const flag_icase: u8 = 1 << 0;
 pub const flag_negated: u8 = 1 << 1;
@@ -227,7 +228,7 @@ pub fn repeatMax(node: Node) ?u32 {
 pub fn isZeroWidth(parsed: *const Parsed, index: u32) bool {
     const node = parsed.nodes[index];
     return switch (node.tag) {
-        tag_empty, tag_anchor, tag_look => true,
+        tag_empty, tag_anchor, tag_look, tag_callout => true,
         tag_group, tag_atomic => isZeroWidth(parsed, node.p0),
         tag_concat, tag_alternation => blk: {
             for (childrenOf(parsed, node)) |child| {

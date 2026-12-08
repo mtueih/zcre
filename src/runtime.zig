@@ -20,6 +20,11 @@ pub const RuntimeRegex = struct {
     arena: std.heap.ArenaAllocator,
     scratch_allocator: std.mem.Allocator,
     program: program_mod.Program,
+    callout: ?options_mod.CalloutCallback = null,
+
+    pub fn setCallout(self: *RuntimeRegex, callback: ?options_mod.CalloutCallback) void {
+        self.callout = callback;
+    }
 
     pub fn init(
         allocator: std.mem.Allocator,
@@ -373,13 +378,14 @@ pub const RuntimeRegex = struct {
             .anchored => .anchored,
             .full => .full,
         };
-        return backtrack.run(
+        return backtrack.runWithCallback(
             self.scratch_allocator,
             self.program.view(),
             input,
             start,
             bmode,
             caps,
+            self.callout,
         ) catch null;
     }
 };

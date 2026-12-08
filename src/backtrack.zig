@@ -13,6 +13,7 @@
 
 const std = @import("std");
 const ast = @import("ast.zig");
+const options_mod = @import("options.zig");
 const program = @import("program.zig");
 const matcher = @import("matcher.zig");
 
@@ -108,6 +109,8 @@ const Runner = struct {
     committed: bool = false,
     /// Next search start position requested by (*SKIP), if any.
     skip_to: ?usize = null,
+    /// Optional callout callback; null when no callback is installed.
+    callout: ?options_mod.CalloutCallback = null,
 
     fn init(
         allocator: std.mem.Allocator,
@@ -777,6 +780,26 @@ const Runner = struct {
                             self.epsilon_steps += 1;
                         },
                     }
+                },
+                .callout => {
+                    if (self.callout) |cb| {
+                        var name: []const u8 = "";
+                        if (inst.y != 0) {
+                            const off: usize = inst.y >> 8;
+                            const len: u8 = @intCast(inst.y & 0xFF);
+                            name = self.prog.verb_names[off..][0..len];
+                        }
+                        const action = cb(inst.x, name, self.input, self.attempt_start, pos);
+                        if (action == .fail) {
+                            const st = try self.failure() orelse return null;
+                            pc = st.pc;
+                            pos = st.pos;
+                            self.epsilon_steps = 0;
+                            continue;
+                        }
+                    }
+                    pc += 1;
+                    self.epsilon_steps += 1;
                 },
                 .cond => {
                     const cond = self.prog.conds[inst.x];
@@ -1555,16 +1578,29 @@ pub fn run(
     mode: Mode,
     caps: []usize,
 ) Error!?usize {
+    return runWithCallback(allocator, prog, input, start, mode, caps, null);
+}
+
+/// Run a backtracking pattern with a user callout callback.
+/// `callback` is invoked at every `(?C...)` position; return
+/// `.continue` to proceed, `.fail` to abort the match attempt.
+pub fn runWithCallback(
+    allocator: std.mem.Allocator,
+    prog: program.View,
+    input: []const u8,
+    start: usize,
+    mode: Mode,
+    caps: []usize,
+    callback: ?options_mod.CalloutCallback,
+) Error!?usize {
     if (start > input.len) return null;
     const capture_slots = prog.captureSlotCount();
     if (prog.totalSlotCount() == capture_slots) {
-        return runWith(allocator, prog, input, start, mode, caps);
+        return runWithCallbackImpl(allocator, prog, input, start, mode, caps, callback);
     }
-    // Nullable loops need hidden progress-mark slots behind the capture
-    // slots.  Run on a widened workspace and copy the captures back.
     const work = try allocator.alloc(usize, prog.totalSlotCount());
     defer allocator.free(work);
-    const end = try runWith(allocator, prog, input, start, mode, work) orelse return null;
+    const end = try runWithCallbackImpl(allocator, prog, input, start, mode, work, callback) orelse return null;
     @memcpy(caps[0..capture_slots], work[0..capture_slots]);
     return end;
 }
@@ -1577,10 +1613,23 @@ fn runWith(
     mode: Mode,
     caps: []usize,
 ) Error!?usize {
+    return runWithCallbackImpl(allocator, prog, input, start, mode, caps, null);
+}
+
+fn runWithCallbackImpl(
+    allocator: std.mem.Allocator,
+    prog: program.View,
+    input: []const u8,
+    start: usize,
+    mode: Mode,
+    caps: []usize,
+    callback: ?options_mod.CalloutCallback,
+) Error!?usize {
     if (mode == .full) {
         @memset(caps, matcher.unset);
         var runner = Runner.init(allocator, prog, input, caps);
         defer runner.deinit();
+        runner.callout = callback;
         runner.attempt_start = 0;
         return runner.runFrom(0, 0, true);
     }
@@ -1588,12 +1637,14 @@ fn runWith(
         @memset(caps, matcher.unset);
         var runner = Runner.init(allocator, prog, input, caps);
         defer runner.deinit();
+        runner.callout = callback;
         runner.attempt_start = start;
         return runner.runFrom(0, start, false);
     }
 
     var runner = Runner.init(allocator, prog, input, caps);
     defer runner.deinit();
+    runner.callout = callback;
     var pos = start;
     runner.committed = false;
     while (pos <= input.len) {

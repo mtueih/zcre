@@ -547,7 +547,9 @@ const Parser = struct {
                     return self.parseLookBody(flags, false, false, false, group_start);
                 }
                 if (self.eat('*')) {
-                    return self.fail(self.pos, "non-atomic look-behind assertions are not supported");
+                    // Non-atomic look-behind `(?*<=...)`: allows backtracking
+                    // into the body.  PCRE2 10.40+.
+                    return self.parseLookBody(flags, false, true, false, group_start);
                 }
                 const name = try self.parseNameUntil('>', "unterminated group name");
                 const index = self.nextGroupIndex();
@@ -609,8 +611,62 @@ const Parser = struct {
             'i', 'm', 's', 'x', 'n', 'J', 'U', 'r', 'a', '^' => {
                 return self.parseFlagGroup(flags, kind_pos);
             },
+            'C' => {
+                self.pos += 1;
+                // `(?C)` — no-arg callout at this position.
+                if (self.eat(')')) {
+                    return self.calloutNode(0, .{ .offset = 0, .len = 0 }, group_start);
+                }
+                // `(?C123)` — callout with numeric user data.
+                var num: u32 = 0;
+                var has_num = false;
+                while (self.peek()) |ch| {
+                    if (std.ascii.isDigit(ch)) {
+                        num = num * 10 + (ch - '0');
+                        has_num = true;
+                        self.pos += 1;
+                        continue;
+                    }
+                    break;
+                }
+                if (has_num) {
+                    try self.expect(')', "unclosed callout");
+                    return self.calloutNode(num, .{ .offset = 0, .len = 0 }, group_start);
+                }
+                // `(?C"name")` — callout with a name string.
+                if (self.eat('"')) {
+                    var len: u32 = 0;
+                    const begin = self.pos;
+                    while (self.peek()) |ch| {
+                        if (ch == '"') break;
+                        self.pos += 1;
+                        len += 1;
+                    }
+                    if (self.peek() != '"') {
+                        return self.fail(begin, "unterminated callout name");
+                    }
+                    self.pos += 1; // consume closing "
+                    try self.expect(')', "unclosed callout");
+                    return self.calloutNode(0, .{ .offset = @intCast(begin), .len = len }, group_start);
+                }
+                return self.fail(kind_pos, "invalid callout syntax");
+            },
             else => return self.fail(kind_pos, "unsupported group construct"),
         }
+    }
+
+    /// `(?C)` / `(?C123)` / `(?C"name")`: a zero-width callout.  The
+    /// callout number or name is recorded for the runtime callback; in
+    /// comptime mode the callout is a no-op (functions cannot be called
+    /// at comptime).
+    fn calloutNode(self: *Parser, num: u32, name: NameSpan, offset: usize) Error!u32 {
+        _ = offset;
+        const index = try self.arena.newNode(ast.tag_callout, 0);
+        const node = &self.arena.nodes.items[index];
+        node.p0 = num;
+        node.p1 = name.offset;
+        node.p2 = name.len;
+        return index;
     }
 
     /// The body of a look-around assertion.  `\K` is not allowed inside.
@@ -691,7 +747,8 @@ const Parser = struct {
         if (std.ascii.eqlIgnoreCase(word, "naplb") or
             std.ascii.eqlIgnoreCase(word, "non_atomic_positive_lookbehind"))
         {
-            return self.fail(kind_pos, "non-atomic look-behind assertions are not supported");
+            try self.expect(':', "expected ':' after (*naplb");
+            return self.parseLookBody(flags, false, true, false, group_start);
         }
 
         // Backtracking control verbs.
@@ -1703,10 +1760,10 @@ const Parser = struct {
             return self.parsePosixClass();
         }
         if (c == '[' and self.peekAt(1) == '.') {
-            return self.fail(self.pos, "collating elements are not supported");
+            return self.fail(self.pos, "POSIX collating elements are not supported");
         }
         if (c == '[' and self.peekAt(1) == '=') {
-            return self.fail(self.pos, "character equivalence classes are not supported");
+            return self.fail(self.pos, "POSIX equivalence classes are not supported");
         }
         if (flags.utf and c >= 0x80) {
             const decoded = program_mod.decodeAt(self.pattern, self.pos, true) orelse

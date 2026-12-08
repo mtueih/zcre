@@ -39,6 +39,8 @@ pub const Match = match_mod.Match;
 pub const CaptureView = match_mod.CaptureView;
 pub const MatchError = match_mod.MatchError;
 pub const RuntimeRegex = runtime.RuntimeRegex;
+pub const CalloutAction = options_mod.CalloutAction;
+pub const CalloutCallback = options_mod.CalloutCallback;
 
 /// Compile a pattern at compile time.  The resulting value is zero-sized;
 /// all program data lives in type-level constants.

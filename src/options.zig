@@ -15,6 +15,32 @@ pub const Newline = enum(u8) {
     nul,
 };
 
+/// The action a callout callback returns.
+pub const CalloutAction = enum {
+    /// Continue matching.
+    keep_going,
+    /// Abort the match attempt from this callout.
+    fail,
+};
+
+/// The signature of a user-supplied callout callback.
+///
+/// `callout_number` is the integer from `(?C123)` (zero for `(?C)` and
+/// `(?C"name")`).  `callout_name` is the name string from `(?C"name")`,
+/// or empty for numeric / bare callouts.  `input`, `match_start` and
+/// `current_pos` describe the subject position at the callout.
+///
+/// A callout callback can only be attached to a `RuntimeRegex`; the
+/// comptime path (`zcre.regex`) does not support callouts (functions
+/// cannot be invoked at comptime).
+pub const CalloutCallback = *const fn (
+    callout_number: u32,
+    callout_name: []const u8,
+    input: []const u8,
+    match_start: usize,
+    current_pos: usize,
+) CalloutAction;
+
 /// Options that affect how a pattern is parsed and matched.
 ///
 /// The defaults follow the usual PCRE/Perl conventions: case-sensitive,
@@ -58,6 +84,11 @@ pub const Options = struct {
     /// instructions.  This protects applications from hostile patterns
     /// such as `a{1000000000}`.  Zero means "use the engine default".
     max_instructions: u32 = 0,
+    /// Callout callback invoked at every `(?C...)` position during
+    /// backtracking.  Only supported in the runtime path; the comptime
+    /// path (`zcre.regex`) silently ignores callouts.  When null,
+    /// callouts are no-ops.
+    callout: ?*const CalloutCallback = null,
 };
 
 /// The currently active inline flag set.

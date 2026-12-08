@@ -59,6 +59,12 @@ pub const Op = enum(u8) {
     any_byte,
     /// Match one extended grapheme cluster (`\X`).
     grapheme,
+    /// Fire a callout at this position.  `x` is the callout number;
+    /// `y` is a packed name `(offset << 8) | len` into `verb_names`
+    /// (all zeros when the callout has no name).  The Pike VM and
+    /// expanded engine treat this as a no-op; the backtrack engine
+    /// invokes the user callback if one is installed.
+    callout,
     /// Successful end of a program.
     match,
 };

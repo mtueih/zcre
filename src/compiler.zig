@@ -208,6 +208,7 @@ const Compiler = struct {
             ast.tag_verb => try self.compileVerb(node),
             ast.tag_call => try self.compileCall(node),
             ast.tag_cond => try self.compileCond(index),
+            ast.tag_callout => try self.compileCallout(node),
             else => return self.fail(0, "internal: unknown AST node"),
         }
     }
@@ -219,6 +220,26 @@ const Compiler = struct {
         try self.verb_names.appendSlice(self.allocator, name);
         const packed_name = (offset << 8) | @as(u32, @intCast(name.len));
         _ = try self.emit(.verb, node.p0, packed_name);
+        self.complex = true;
+    }
+
+    fn compileCallout(self: *Compiler, node: ast.Node) Error!void {
+        // `p0` = callout number, `p1` = name offset into the pattern,
+        // `p2` = name length.
+        const name_len = node.p2;
+        var packed_name: u32 = 0;
+        if (name_len != 0) {
+            const name = self.pattern[node.p1..][0..name_len];
+            const offset: u32 = @intCast(self.verb_names.items.len);
+            if (name.len > 0xFF or offset > 0xFFFFFF) return self.tooComplex(node.p3);
+            try self.verb_names.appendSlice(self.allocator, name);
+            packed_name = (offset << 8) | @as(u32, @intCast(name_len));
+        }
+        _ = try self.emit(.callout, node.p0, packed_name);
+        // Callouts are zero-width and do not affect matching; mark the
+        // program complex so the backtrack engine is used (the Pike VM
+        // skips `callout` instructions, but the user callback is only
+        // invoked by the backtrack engine).
         self.complex = true;
     }
 
