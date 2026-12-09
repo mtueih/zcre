@@ -1,21 +1,30 @@
-zig-cache/
-.zig-cache/
-.zig-cache-*/
-tools/.ucd/
+# ---- Zig build cache / output ----
 zig-out/
-build/
-build-*/
-docgen_tmp/
-.zbscanhelper.zig
-.idea/
+.zig-cache/
+
+# ---- Differential tests (PCRE2 oracle) ----
+tests/differential-tests/pcre2-build/
+tests/differential-tests/pcre2.tar.gz
+tests/differential-tests/pcre2-*/
+tests/differential-tests/pcre2_dump
+tests/differential-tests/pcre2_dump.exe
+tests/differential-tests/differential-results.json
+
+# ---- Benchmark tests ----
+tests/benchmark-tests/ctre-build/
+tests/benchmark-tests/bench-report-*.md
+
+# ---- Compiled artifacts (cross-platform) ----
 *.exe
 *.pdb
 *.obj
 *.lib
 *.ll
 *.s
+
+# ---- Python ----
 __pycache__/
-node_modules/
-dist/
-.astro/
+
+# ---- Editor / tooling ----
+.idea/
 .serena/
