@@ -13,8 +13,8 @@ See the website Benchmarks page (`website/src/content/docs/benchmarks.mdx`) for 
   FetchContent
 
 ```text
-cmake -S bench -B build-ctre -DCMAKE_BUILD_TYPE=Release
-cmake --build build-ctre --config Release
-python tests/benchmark-tests/bench_compare.py --zcre zig-out/bin/zcre-bench \
-    --ctre build-ctre/ctre-bench --rounds 5
+cmake -S . -B ctre-build -DCMAKE_BUILD_TYPE=Release
+cmake --build ctre-build --config Release
+python tests/benchmark-tests/bench_compare.py --zcre tests/benchmark-tests/zcre-bench \
+    --ctre tests/benchmark-tests/ctre-build/ctre-bench --rounds 5
 ```

@@ -178,7 +178,8 @@ pnpm run dev
 
 ## Quick start
 
-Requirements: Zig 0.17.0 or newer (tested with 0.17.1). zcre is
+Requirements: Zig 0.17.0 or newer (CI pins the `minimum_zig_version` of
+0.17.0; local development may use a newer release). zcre is
 platform-independent Zig code; matching is byte-oriented.
 
 Add zcre as a dependency in your `build.zig.zon`:

@@ -22,9 +22,9 @@ Usage:
     python tests/differential-tests/differential.py <zcre-dump> <pcre2-dump>
 
 Build the two dumpers with the pinned oracle version:
-    zig build dump -Doptimize=ReleaseSafe     # -> zig-out/bin/zcre-dump
+    zig build dump -Doptimize=ReleaseSafe     # -> tests/differential-tests/zcre-dump
     cmake -S pcre2-10.49 -B pcre2-build -DPCRE2_BUILD_PCRE2_8=ON -DPCRE2_BUILD_PCRE2_16=OFF -DPCRE2_BUILD_PCRE2_32=OFF -DPCRE2_BUILD_TESTS=OFF
-    gcc -O2 -Ipcre2-10.49/src -Ipcre2-build -o pcre2_dump tests/differential-tests/pcre2_dump.c -Lpcre2-build -lpcre2-8
+    gcc -O2 -Ipcre2-10.49/src -Ipcre2-build -o tests/differential-tests/pcre2_dump tests/differential-tests/pcre2_dump.c -Lpcre2-build -lpcre2-8
 
 Note: Python's `re` module is only used as a cheap validity filter for the
 supplemental generated corpus; it is NOT the oracle.
@@ -338,6 +338,12 @@ def main() -> int:
 
     zcre_exe = os.path.abspath(args.zcre_dump)
     pcre_exe = os.path.abspath(args.pcre2_dump)
+    for label, exe in (("zcre-dump", zcre_exe), ("pcre2_dump", pcre_exe)):
+        if not os.path.isfile(exe):
+            raise SystemExit(
+                f"error: {label} not found at '{exe}'. Build it first — see "
+                f"the build instructions at the top of this file."
+            )
 
     book = ResultBook()
     generated_feature = build_generated_feature()

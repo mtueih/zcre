@@ -6,7 +6,7 @@
 //   usage: pcre2_dump <search|full> <pattern> <input>
 //   output: "OK <s0> <e0> <s1> <e1> ..." | "NO" | "ERR"
 //
-// Build: gcc -O2 -o pcre2_dump tests/differential-tests/pcre2_dump.c -lpcre2-8
+// Build: gcc -O2 -o tests/differential-tests/pcre2_dump tests/differential-tests/pcre2_dump.c -lpcre2-8
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
 #include <stdio.h>

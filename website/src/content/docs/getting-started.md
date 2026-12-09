@@ -3,8 +3,10 @@ title: Getting Started
 description: Install zcre, compile your first pattern, and pick the right matching API.
 ---
 
-zcre requires **Zig 0.17.0 or newer** (tested with 0.17.1) and is
-platform-independent Zig code. Matching is byte-oriented by default;
+zcre requires **Zig 0.17.0 or newer**.  CI pins the project's
+`minimum_zig_version` (`0.17.0`); local development may use a newer release
+(e.g. 0.17.1).  zcre is platform-independent Zig code. Matching is
+byte-oriented by default;
 `(*UTF)` mode adds code-point matching.
 
 ## Add the dependency

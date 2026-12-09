@@ -11,7 +11,18 @@
 
 ## 环境要求
 
-- Zig 0.17.0 或更新版本（项目在 0.17.1 上测试）
+- Zig 0.17.0 或更新版本。CI 固定使用项目的 `minimum_zig_version`（`0.17.0`，见 `build.zig.zon`）；本地开发可以使用更新版本（例如 0.17.1），只要满足该最低版本即可。
+- 保持仓库根目录整洁：将 Zig 缓存指向单一目录，使 `.zig-cache/` 文件夹只有一个（其余虽被 gitignore，但在编辑器中仍可见）：
+
+  ```powershell
+  # PowerShell
+  $env:ZIG_GLOBAL_CACHE_DIR = "$PWD\.zig-cache\global"
+  $env:ZIG_LOCAL_CACHE_DIR  = "$PWD\.zig-cache\local"
+
+  # bash / zsh
+  export ZIG_GLOBAL_CACHE_DIR="$PWD/.zig-cache/global"
+  export ZIG_LOCAL_CACHE_DIR="$PWD/.zig-cache/local"
+  ```
 - Linux、macOS、Windows 均可；zcre 是平台无关的 Zig 代码
 - 可选（用于完整验证工具链）：
   - C++20 编译器（用于 CTRE 侧基准）与 CMake ≥ 3.16
@@ -22,7 +33,7 @@
 
 ```text
 zig build test          # 运行完整测试套件
-zig build               # 构建库（同时会运行测试套件）
+zig build               # 构建库
 zig build dump          # 构建差分测试使用的捕获导出器
 zig build -Doptimize=ReleaseFast bench   # 构建基准程序
 ```
@@ -42,15 +53,16 @@ comptime/运行期一致性、捕获回归，以及针对可空循环捕获的 P
 
    ```text
    zig build dump -Doptimize=ReleaseSafe
-   gcc -O2 -o pcre2_dump tests/differential-tests/pcre2_dump.c
+   gcc -O2 -o tests/differential-tests/pcre2_dump tests/differential-tests/pcre2_dump.c
    ```
 
-   （Windows 下在 MSYS2/UCRT64 环境中加 `-l pcre2-8` 也可编译。）
+   （Windows 下在 MSYS2/UCRT64 环境中加 `-l pcre2-8` 也可编译。导出器输出到
+   `tests/differential-tests/` 目录，保持仓库根目录整洁。）
 
 2. 运行差分测试：
 
    ```text
-   python tests/differential-tests/differential.py zig-out/bin/zcre-dump ./pcre2_dump
+   python tests/differential-tests/differential.py tests/differential-tests/zcre-dump ./tests/differential-tests/pcre2_dump
    ```
 
 它以固定种子生成确定性语料——包含环视、反向引用、原子组、可空循环等模式
@@ -82,15 +94,15 @@ comptime/运行期一致性、捕获回归，以及针对可空循环捕获的 P
 
    ```text
    zig build -Doptimize=ReleaseFast -Dcpu=native bench
-   cmake -S tests/benchmark-tests -B build-ctre -DCMAKE_BUILD_TYPE=Release
-   cmake --build build-ctre --config Release
+   cmake -S tests/benchmark-tests -B tests/benchmark-tests/ctre-build -DCMAKE_BUILD_TYPE=Release
+   cmake --build tests/benchmark-tests/ctre-build --config Release
    ```
 
 2. 取 N 次运行的最优值（每场景 N ≥ 3，越多越好）：
 
    ```text
-   python tests/benchmark-tests/bench_compare.py --zcre zig-out/bin/zcre-bench \
-       --ctre build-ctre/ctre-bench --rounds 5 --repeats 3
+   python tests/benchmark-tests/bench_compare.py --zcre tests/benchmark-tests/zcre-bench \
+       --ctre tests/benchmark-tests/ctre-build/ctre-bench --rounds 5 --repeats 3
    ```
 
 3. 提交优化时必须同时提交测量它的表格以及测量环境；不要混用不同机器或
