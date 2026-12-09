@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "src/**"
-      - "tests/**"
+      - "tests/functional-tests/**"
       - "build.zig"
       - "build.zig.zon"
       - ".github/workflows/functional-tests.yml"
@@ -32,13 +32,13 @@ jobs:
         optimize: [Debug, ReleaseSafe, ReleaseFast, ReleaseSmall]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.17.1
+          version: 0.17.0
 
-      # The default build step depends on the test step (see build.zig), so
-      # building alone would re-run the whole suite; one command does both.
+      # A plain `zig build` no longer runs the suite (the default step only
+      # compiles the artifacts), so invoke the test step explicitly.
       - name: Build and run test suite
         run: zig build test -Doptimize=${{ matrix.optimize }}

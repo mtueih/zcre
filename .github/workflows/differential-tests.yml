@@ -38,12 +38,13 @@ jobs:
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.17.1
+          version: 0.17.0
 
       - name: Build PCRE2 ${{ env.PCRE2_VERSION }} from source
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential
+          cd tests/differential-tests
           curl -fsSL "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-${{ env.PCRE2_VERSION }}/pcre2-${{ env.PCRE2_VERSION }}.tar.gz" -o pcre2.tar.gz
           tar xzf pcre2.tar.gz
           cmake -S "pcre2-${{ env.PCRE2_VERSION }}" -B pcre2-build -DCMAKE_BUILD_TYPE=Release -DPCRE2_BUILD_PCRE2_8=ON -DPCRE2_BUILD_PCRE2_16=OFF -DPCRE2_BUILD_PCRE2_32=OFF -DPCRE2_BUILD_TESTS=OFF
@@ -51,7 +52,13 @@ jobs:
 
       - name: Build PCRE2 reference dumper
         run: |
-          gcc -O2 -I"pcre2-${{ env.PCRE2_VERSION }}/src" -Ipcre2-build -o pcre2_dump tests/differential-tests/pcre2_dump.c -Lpcre2-build -Wl,-rpath,"$PWD/pcre2-build" -lpcre2-8
+          gcc -O2 -I"tests/differential-tests/pcre2-${{ env.PCRE2_VERSION }}/src" \
+               -Itests/differential-tests/pcre2-build \
+               -o tests/differential-tests/pcre2_dump \
+               tests/differential-tests/pcre2_dump.c \
+               -Ltests/differential-tests/pcre2-build \
+               -Wl,-rpath,"$PWD/tests/differential-tests/pcre2-build" \
+               -lpcre2-8
 
       - name: Build zcre dumper
         run: zig build dump -Doptimize=ReleaseSafe
@@ -63,15 +70,15 @@ jobs:
         # result is always captured and the publish job runs regardless.
         run: |
           python3 tests/differential-tests/differential.py \
-            zig-out/bin/zcre-dump ./pcre2_dump --emit-results \
-            > differential-results.json
+            tests/differential-tests/zcre-dump ./tests/differential-tests/pcre2_dump --emit-results \
+            > tests/differential-tests/differential-results.json
 
       - name: Upload differential results
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: differential-results
-          path: differential-results.json
+          path: tests/differential-tests/differential-results.json
 
   publish:
     name: publish differential figures
@@ -84,12 +91,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: differential-results
-          path: .
+          path: tests/differential-tests/
 
       - name: Refresh differential figures
         run: |
           python3 tests/differential-tests/publish_differential.py \
-            --results differential-results.json \
+            --results tests/differential-tests/differential-results.json \
             --report-out website/data/differential-results.md \
             --generated "$(date -u +%Y-%m-%dT%H:%MZ)" \
             --commit "$GITHUB_SHA"

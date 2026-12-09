@@ -47,39 +47,43 @@ jobs:
 
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.17.1
+          version: 0.17.0
 
       - name: Build zcre benchmark
         run: zig build -Doptimize=ReleaseFast -Dcpu=native bench
 
       - name: Build CTRE benchmark
         run: |
-          cmake -S tests/benchmark-tests -B build-ctre -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-ctre --config Release
+          cmake -S tests/benchmark-tests -B tests/benchmark-tests/ctre-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build tests/benchmark-tests/ctre-build --config Release
 
       - name: Run benchmark comparison
         shell: bash
         run: |
-          if [ -f build-ctre/Release/ctre-bench.exe ]; then
-            CTRE_BIN=build-ctre/Release/ctre-bench.exe
-          elif [ -f build-ctre/ctre-bench.exe ]; then
-            CTRE_BIN=build-ctre/ctre-bench.exe
+          # Default is all-in-one mode (one process per engine, a warm-up run
+          # to absorb cold-cache effects, then the timed runs).  Use
+          # `--per-scenario` for maximum isolation if a single run ever goes
+          # wrong.
+          if [ -f tests/benchmark-tests/ctre-build/Release/ctre-bench.exe ]; then
+            CTRE_BIN=tests/benchmark-tests/ctre-build/Release/ctre-bench.exe
+          elif [ -f tests/benchmark-tests/ctre-build/ctre-bench.exe ]; then
+            CTRE_BIN=tests/benchmark-tests/ctre-build/ctre-bench.exe
           else
-            CTRE_BIN=build-ctre/ctre-bench
+            CTRE_BIN=tests/benchmark-tests/ctre-build/ctre-bench
           fi
           if command -v python3 >/dev/null 2>&1; then PY=python3; else PY=python; fi
           "$PY" tests/benchmark-tests/bench_compare.py \
-            --zcre zig-out/bin/zcre-bench \
+            --zcre tests/benchmark-tests/zcre-bench \
             --ctre "$CTRE_BIN" \
             --rounds 5 --repeats 3 \
             --label "${{ matrix.os }}" \
-            | tee "bench-report-${{ matrix.os }}.md" | tee "$GITHUB_STEP_SUMMARY"
+            | tee "tests/benchmark-tests/bench-report-${{ matrix.os }}.md" | tee "$GITHUB_STEP_SUMMARY"
 
       - name: Upload benchmark report
         uses: actions/upload-artifact@v4
         with:
           name: benchmark-${{ matrix.os }}
-          path: bench-report-${{ matrix.os }}.md
+          path: tests/benchmark-tests/bench-report-${{ matrix.os }}.md
 
   publish:
     name: publish results
