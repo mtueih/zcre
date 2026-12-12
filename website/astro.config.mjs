@@ -29,7 +29,8 @@ export default defineConfig({
         root: { label: 'English', lang: 'en' },
         'zh-cn': { label: '简体中文', lang: 'zh-CN' },
       },
-      logo: { src: './public/favicon.svg' },
+      // No logo and no favicon until the project has a release: the header falls
+      // back to the site title as a plain lowercase wordmark.
       social: [
         { icon: 'github', label: 'GitHub', href: repoUrl },
       ],

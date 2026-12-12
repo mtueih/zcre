@@ -17,6 +17,9 @@ tests/benchmark-test/bench-report-*.md
 # ---- Python ----
 __pycache__/
 
+# ---- Unicode data cache (tools/gen_unicode_tables.py) ----
+tools/.ucd/
+
 # ---- Editor / tooling ----
 .idea/
 .serena/
