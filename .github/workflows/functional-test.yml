@@ -1,19 +1,33 @@
-name: Functional Tests
+name: Functional Test
 
 on:
   push:
     branches: [main]
-    paths:
+    # One list, two events: `&paths` defines the sequence here and the
+    # `pull_request` trigger reuses it with `*paths`, so the two filters can
+    # never drift apart.
+    paths: &paths
       - "src/**"
-      - "tests/functional-tests/**"
+      - "tests/functional-test/**"
       - "build.zig"
       - "build.zig.zon"
-      - ".github/workflows/functional-tests.yml"
+      - ".github/workflows/functional-test.yml"
   pull_request:
+    # Same filter as `push`: a PR that only touches docs, the website or the
+    # other two suites cannot change what this workflow measures, so it must
+    # not spend 12 runner jobs (3 OS x 4 optimize modes) proving that.
+    paths: *paths
   workflow_dispatch:
 
+# Supersede instead of duplicating: a new push to the same PR cancels the run
+# it replaced. Main pushes are never cancelled — the publish jobs commit the
+# refreshed figures, and a run killed mid-flight would leave them stale.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Functional gating only. The PCRE2 differential suite lives in
-# `differential-tests.yml`: it measures semantic drift against a reference
+# `differential-test.yml`: it measures semantic drift against a reference
 # implementation, which is a calibration signal rather than a pass/fail
 # gate, so it runs (and may be required) independently of this workflow.
 

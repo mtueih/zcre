@@ -1,0 +1,117 @@
+# Differential verification against a pinned PCRE2 release.
+#
+# The suite is driven by a hand-written pattern catalog
+# (tests/differential-test/data/patterns.zig) organized by the 18 syntax
+# categories of the website's Syntax Overview page.
+# Every pattern is compiled as its own compilation unit (a comptime
+# zcre.regex() call), then compared against the PCRE2 oracle on each of its
+# inputs. A zcre compile-time rejection is reported as data (compile_error),
+# never as a build failure; the run's exit code reflects only whether the
+# pipeline itself executed — mismatches and engine errors are data in the
+# published report, not failures.
+#
+# The oracle is pinned to a specific PCRE2 release: the version is locked by
+# the dependency hash in tests/differential-test/build.zig.zon, and the
+# library is compiled from those sources by the suite's build.zig (upstream's
+# bundled build.zig does not support Zig 0.17). Bump the dependency URL and
+# hash deliberately, in its own PR, review the upstream PCRE2 change log,
+# then re-validate the patterns (zig build pattern-validate) and any
+# version-sensitive notes.
+name: Differential Test
+
+on:
+  push:
+    branches: [main]
+    # One list, two events: `&paths` defines the sequence here and the
+    # `pull_request` trigger reuses it with `*paths`, so the two filters can
+    # never drift apart.
+    paths: &paths
+      - "src/**"
+      - "tests/differential-test/**"
+      - "build.zig"
+      - "build.zig.zon"
+      - ".github/workflows/differential-test.yml"
+  pull_request:
+    # Same filter as `push`: only changes that can move the measured parity
+    # (engine sources, the catalog/oracle, or the dependency pins) are worth a
+    # run; a docs-only PR re-measures numbers that cannot have changed.
+    paths: *paths
+  workflow_dispatch:
+
+# Supersede instead of duplicating: a new push to the same PR cancels the run
+# it replaced. Main pushes are never cancelled — the publish job commits the
+# refreshed figures, and a run killed mid-flight would leave them stale.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: write
+
+jobs:
+  differential:
+    name: PCRE2 differential test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+
+      - name: Run differential test
+        id: differential
+        # The suite's build.zig fetches PCRE2 (hash-locked in its
+        # build.zig.zon) and compiles it into the runner. The runner then
+        # compiles one probe per case (zcre comptime regex) and
+        # compares it against the in-process PCRE2 oracle on every input.
+        # It exits 0 as long as the pipeline itself ran: every row outcome —
+        # mismatch, engine error, compile-time rejection — is data recorded
+        # in the JSON, so the result is always captured and the publish job
+        # can run.
+        working-directory: tests/differential-test
+        run: zig build diff -- --output result/differential-result.json
+
+      - name: Upload differential results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: differential-result
+          path: tests/differential-test/result/differential-result.json
+
+  publish:
+    name: publish differential figures
+    needs: differential
+    # Runs even if the differential job could not complete: an
+    # infrastructure failure is not a reason to withhold the refreshed
+    # figures.
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: differential-result
+          path: tests/differential-test/
+
+      - name: Publish differential figures
+        # Pure Zig: reads the JSON (provenance included) and rewrites the
+        # marker blocks in README (en/zh), the website comparison pages and
+        # the site index pages (stats table + card), plus the two full report
+        # files. Publishing is open to any origin; --signature marks this run
+        # as automated. Default paths assume cwd = tests/differential-test.
+        working-directory: tests/differential-test
+        run: zig build result-publish -- --results result/differential-result.json --signature "CI · GitHub Actions"
+
+      - name: Commit refreshed figures
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md README.zh-CN.md website/src/content/docs/comparison.mdx website/src/content/docs/zh-cn/comparison.mdx website/src/content/docs/index.mdx website/src/content/docs/zh-cn/index.mdx website/data/differential-result.md website/data/differential-result.zh-CN.md
+          git diff --cached --quiet || git commit -m "docs: refresh differential test figures"
+          git push

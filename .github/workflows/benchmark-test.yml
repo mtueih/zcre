@@ -11,7 +11,7 @@
 # `benchmark-results` markers in both README files, so the numbers shown in
 # the project introduction are always the latest CI-measured data.
 
-name: Benchmark Tests
+name: Benchmark Test
 
 on:
   push:
@@ -20,16 +20,29 @@ on:
     # docs/README files, and these path filters keep the loop from
     # re-triggering this workflow, while still letting Cloudflare Pages
     # rebuild the site with the fresh benchmark tables.
-    paths:
+    #
+    # One list, two events: `&paths` defines the sequence here and the
+    # `pull_request` trigger reuses it with `*paths`, so the two filters can
+    # never drift apart.
+    paths: &paths
       - "src/**"
-      - "tests/benchmark-tests/**"
+      - "tests/benchmark-test/**"
       - "build.zig"
       - "build.zig.zon"
-      - ".github/workflows/benchmark-tests.yml"
+      - ".github/workflows/benchmark-test.yml"
   pull_request:
+    # Same filter as `push`: timings only move when the engine or the harness
+    # changes, so a docs-only PR must not rebuild the benchmark and the CTRE
+    # oracle on three platforms to produce numbers nobody reads.
+    paths: *paths
   workflow_dispatch:
-  schedule:
-    - cron: "0 3 * * 1"
+
+# Supersede instead of duplicating: a new push to the same PR cancels the run
+# it replaced. Main pushes are never cancelled — the publish job commits the
+# refreshed figures, and a run killed mid-flight would leave them stale.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: write
@@ -43,7 +56,7 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: mlugg/setup-zig@v2
         with:
@@ -54,8 +67,8 @@ jobs:
 
       - name: Build CTRE benchmark
         run: |
-          cmake -S tests/benchmark-tests -B tests/benchmark-tests/ctre-build -DCMAKE_BUILD_TYPE=Release
-          cmake --build tests/benchmark-tests/ctre-build --config Release
+          cmake -S tests/benchmark-test -B tests/benchmark-test/ctre-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build tests/benchmark-test/ctre-build --config Release
 
       - name: Run benchmark comparison
         shell: bash
@@ -64,26 +77,26 @@ jobs:
           # to absorb cold-cache effects, then the timed runs).  Use
           # `--per-scenario` for maximum isolation if a single run ever goes
           # wrong.
-          if [ -f tests/benchmark-tests/ctre-build/Release/ctre-bench.exe ]; then
-            CTRE_BIN=tests/benchmark-tests/ctre-build/Release/ctre-bench.exe
-          elif [ -f tests/benchmark-tests/ctre-build/ctre-bench.exe ]; then
-            CTRE_BIN=tests/benchmark-tests/ctre-build/ctre-bench.exe
+          if [ -f tests/benchmark-test/ctre-build/Release/ctre-bench.exe ]; then
+            CTRE_BIN=tests/benchmark-test/ctre-build/Release/ctre-bench.exe
+          elif [ -f tests/benchmark-test/ctre-build/ctre-bench.exe ]; then
+            CTRE_BIN=tests/benchmark-test/ctre-build/ctre-bench.exe
           else
-            CTRE_BIN=tests/benchmark-tests/ctre-build/ctre-bench
+            CTRE_BIN=tests/benchmark-test/ctre-build/ctre-bench
           fi
           if command -v python3 >/dev/null 2>&1; then PY=python3; else PY=python; fi
-          "$PY" tests/benchmark-tests/bench_compare.py \
-            --zcre tests/benchmark-tests/zcre-bench \
+          "$PY" tests/benchmark-test/bench_compare.py \
+            --zcre tests/benchmark-test/zcre-bench \
             --ctre "$CTRE_BIN" \
             --rounds 5 --repeats 3 \
             --label "${{ matrix.os }}" \
-            | tee "tests/benchmark-tests/bench-report-${{ matrix.os }}.md" | tee "$GITHUB_STEP_SUMMARY"
+            | tee "tests/benchmark-test/bench-report-${{ matrix.os }}.md" | tee "$GITHUB_STEP_SUMMARY"
 
       - name: Upload benchmark report
         uses: actions/upload-artifact@v4
         with:
           name: benchmark-${{ matrix.os }}
-          path: tests/benchmark-tests/bench-report-${{ matrix.os }}.md
+          path: tests/benchmark-test/bench-report-${{ matrix.os }}.md
 
   publish:
     name: publish results
@@ -91,7 +104,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/download-artifact@v4
         with:
@@ -101,7 +114,7 @@ jobs:
 
       - name: Refresh benchmark docs
         run: |
-          python3 tests/benchmark-tests/publish_benchmarks.py \
+          python3 tests/benchmark-test/publish_benchmarks.py \
             --reports reports \
             --out website/data/benchmark-results.md \
             --readme README.md \
