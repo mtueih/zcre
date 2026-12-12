@@ -26,60 +26,66 @@
 - Linux、macOS、Windows 均可；zcre 是平台无关的 Zig 代码
 - 可选（用于完整验证工具链）：
   - C++20 编译器（用于 CTRE 侧基准）与 CMake ≥ 3.16
-  - Python 3（用于 `tests/differential-tests/differential.py` 与 `tests/benchmark-tests/bench_compare.py`）
-  - PCRE2 开发文件（`libpcre2-dev` 或本地构建），用作差分测试基准引擎
+  - Python 3（用于 `tests/benchmark-test/bench_compare.py`）
+
+差分测试套件无需安装 PCRE2：其 `build.zig.zon` 以 hash 锁定拉取锚定版本的
+PCRE2 源码，`build.zig` 用 Zig 自带的 C 编译器从源码构建。
 
 ## 构建与测试
 
 ```text
 zig build test          # 运行完整测试套件
 zig build               # 构建库
-zig build dump          # 构建差分测试使用的捕获导出器
+cd tests/differential-test && zig build diff   # 运行差分测试套件
 zig build -Doptimize=ReleaseFast bench   # 构建基准程序
 ```
 
-测试套件（`tests/functional-tests/*.zig` 各个根文件，接入 `build.zig`）覆盖解析器、
+测试套件（`tests/functional-test/*.zig` 各个根文件，接入 `build.zig`）覆盖解析器、
 编译器、Pike VM、回溯引擎行为、
 comptime/运行期一致性、捕获回归，以及针对可空循环捕获的 PCRE2 一致性用例。
 
 请对修改过的文件运行 `zig fmt`，并为新代码补充测试（写入对应的
-`tests/functional-tests/*.zig` 根文件，或新建根文件并接入 `build.zig`）。
+`tests/functional-test/*.zig` 根文件，或新建根文件并接入 `build.zig`）。
 
 ## 正确性：PCRE2 差分测试
 
 本仓库最强的正确性信号是差分测试：
 
-1. 构建两个导出器：
+1. 运行差分测试（锚定版本的 PCRE2 基准由套件自身的构建从源码编译，
+   以进程内链接方式进入 diff 二进制，不再有独立的 `pcre2_dump` 导出器）：
 
    ```text
-   zig build dump -Doptimize=ReleaseSafe
-   gcc -O2 -o tests/differential-tests/pcre2_dump tests/differential-tests/pcre2_dump.c
+   cd tests/differential-test
+   zig build diff
    ```
 
-   （Windows 下在 MSYS2/UCRT64 环境中加 `-l pcre2-8` 也可编译。导出器输出到
-   `tests/differential-tests/` 目录，保持仓库根目录整洁。）
+套件由 `data/patterns.zig` 驱动——一份按官网语法概览页的 18 个语法类别组织的
+手工模式库。模式库本身不含任何说明文字：每个用例的 `.syntax` 标签放在
+`data/labels.zig` 的相同下标处，两张表的对齐在 comptime 强制检查。每个模式都作为独立
+编译单元编译（一次 comptime `zcre.regex()` 调用；编译拒绝会作为 `compile_error`
+数据点如实报告，而非构建失败——若 PCRE2 同样拒绝则计为一致，即对等拒绝），
+随后在其每个输入上与 PCRE2 基准逐项比较捕获区间。
 
-2. 运行差分测试：
+2. 添加模式时：放入对应类别的子数组，并在 `data/labels.zig` 与
+   `data/labels.zh-CN.zig` 的相同下标处补上英文与中文标签（完整性在 comptime
+   强制检查）；然后用
+   `zig build pattern-validate`（仅维护用的工具，链接同一份 PCRE2）重新验证
+   每个模式仍能被锚定的 PCRE2 编译。如果你的改动导致某个用例不一致，runner
+   会打印模式、输入以及双方引擎的捕获结果。
 
-   ```text
-   python tests/differential-tests/differential.py tests/differential-tests/zcre-dump ./tests/differential-tests/pcre2_dump
-   ```
+3. 运行结束后用 `zig build result-publish` 刷新两份 README、对比页与官网首页中的
+   摘要区块，并生成 `website/data/differential-result.md`（及 `.zh-CN.md`）
+   完整报告。发布不限来源；CI 通过 `--signature "CI · GitHub Actions"` 署名。
 
-它以固定种子生成确定性语料——包含环视、反向引用、原子组、可空循环等模式
-族——对每个 `(模式, 输入, 模式)` 组合分别在两个引擎上运行，并逐项比较每个
-捕获区间。当前套件共 **9,104 次对比、0 次不一致**；CI 在每次推送时都会重新
-运行。如果你的改动导致某个用例不一致，脚本会打印模式、输入、模式以及双方
-引擎的捕获结果。
-
-语义基准：PCRE2 是 zcre 所支持全部构造的参照。当 zcre 与 PCRE2 不一致时，
-要么是 zcre 的缺陷，要么该构造属于文档声明的“不支持”类别（递归、callout、
-回溯控制动词等）——后者必须以编译错误失败，而不是悄悄给出不一致的结果。
+语义基准：PCRE2 是 zcre 受支持集合内全部构造的参照。当 zcre 与 PCRE2 不一致
+时，要么是 zcre 的缺陷，要么该构造属于语法参考页声明的剔除/不支持类别——
+后者必须以编译错误响亮失败，而不是悄悄给出不一致的结果。
 
 ## 性能：成对基准协议
 
 本仓库中的性能结论必须是同机、同工作负载、与 CTRE 成对比较的结果。
-`tests/benchmark-tests/` 中的成对基准程序保证了这一点：两个引擎运行完全相同的语料、模式与
-校验和统计；若双方命中数或校验和不一致，`tests/benchmark-tests/bench_compare.py` 会拒绝
+`tests/benchmark-test/` 中的成对基准程序保证了这一点：两个引擎运行完全相同的语料、模式与
+校验和统计；若双方命中数或校验和不一致，`tests/benchmark-test/bench_compare.py` 会拒绝
 输出对比表。
 
 场景矩阵：`{dense, sparse} × {bool, captures}`
@@ -94,15 +100,15 @@ comptime/运行期一致性、捕获回归，以及针对可空循环捕获的 P
 
    ```text
    zig build -Doptimize=ReleaseFast -Dcpu=native bench
-   cmake -S tests/benchmark-tests -B tests/benchmark-tests/ctre-build -DCMAKE_BUILD_TYPE=Release
-   cmake --build tests/benchmark-tests/ctre-build --config Release
+   cmake -S tests/benchmark-test -B tests/benchmark-test/ctre-build -DCMAKE_BUILD_TYPE=Release
+   cmake --build tests/benchmark-test/ctre-build --config Release
    ```
 
 2. 取 N 次运行的最优值（每场景 N ≥ 3，越多越好）：
 
    ```text
-   python tests/benchmark-tests/bench_compare.py --zcre tests/benchmark-tests/zcre-bench \
-       --ctre tests/benchmark-tests/ctre-build/ctre-bench --rounds 5 --repeats 3
+   python tests/benchmark-test/bench_compare.py --zcre tests/benchmark-test/zcre-bench \
+       --ctre tests/benchmark-test/ctre-build/ctre-bench --rounds 5 --repeats 3
    ```
 
 3. 提交优化时必须同时提交测量它的表格以及测量环境；不要混用不同机器或
@@ -112,14 +118,18 @@ comptime/运行期一致性、捕获回归，以及针对可空循环捕获的 P
 
 注意各工作流的职责划分：
 
-- **功能测试工作流**（`functional-tests.yml`）负责*功能性*门槛：三个平台的测试套件，
+- **功能测试工作流**（`functional-test.yml`）负责*功能性*门槛：三个平台的测试套件，
   必须通过。
-- **差分测试工作流**（`differential-tests.yml`）在大型生成语料上度量与
-  锚定版本 PCRE2 基准实现的*语义漂移*。它是校准信号而非硬性门槛：部分
-  语法结构在各引擎间本来就存在歧义，此处的失配是提醒审查的信号，而非
-  自动的裁决。锚定的 PCRE2 版本需要在其专属 PR 中有意识地升级，因为
-  上游版本会改变匹配行为。
-- **基准测试工作流**（`benchmark-tests.yml`）是*信息性*的性能集成测试：没有
+- **差分测试工作流**（`differential-test.yml`）对照锚定版本 PCRE2 基准实现
+  度量*语义漂移*：逐模式编译探针并在每个输入上比较捕获结果。zcre 的编译期
+  拒绝（compile_error）是数据而非失败；真正的失配（mismatch）同样是数据——
+  运行器的退出码只反映流程本身是否正确执行，失配会如实出现在报告与摘要中
+  供审查。推送到 `main` 时，publish 任务用 `zig build result-publish` 重写两份
+  README、官网对比页与官网首页（en/zh）中的差分摘要区块，并生成
+  `website/data/differential-result*.md` 完整报告；发布不限来源，CI 通过
+  `--signature "CI · GitHub Actions"` 为自己的运行署名。锚定的 PCRE2 版本需要
+  在其专属 PR 中有意识地升级，因为上游版本会改变匹配行为。
+- **基准测试工作流**（`benchmark-test.yml`）是*信息性*的性能集成测试：没有
   耗时阈值，不会因为 zcre 比 CTRE 快或慢而失败；只有当基准程序完全跑不出
   数据时才会失败。推送到 `main` 后，它还会刷新 `website/data/benchmark-results.md`
   与两份 README 中的基准表格，保证项目介绍中的性能数据始终是最新一次
@@ -131,8 +141,9 @@ Cloudflare 的 Git 集成部署到 Cloudflare Pages，每次推送到 `main` 后
 
 ## 适合新手的贡献方向
 
-- **扩充差分覆盖。** 向 `tests/differential-tests/differential.py` 添加新的模式族（占有/原子
-  边界情况、`\G`、`\R`、扩展模式 `(?x)` 等）。
+- **扩充差分覆盖。** 向 `tests/differential-test/data/patterns.zig` 中对应类别的
+  子数组添加新模式（在 `data/labels.zig` 与 `data/labels.zh-CN.zig` 补上对应标签），并用
+  `zig build pattern-validate` 重新验证。
 - **扩充基准场景。** 当前矩阵刻意保持精简；有价值的补充包括长行语料、
   非 ASCII 字节内容、锚定模式、交替密集模式（注意保持两侧引擎工作负载
   一致）。

@@ -25,40 +25,63 @@ performance, and where help is most useful right now.
 - Any of Linux, macOS, or Windows; zcre is platform-independent Zig code
 - Optional, for the full verification toolchain:
   - A C++20 compiler (for the CTRE benchmark side) and CMake ≥ 3.16
-  - Python 3 (for `tests/differential-tests/differential.py` and `tests/benchmark-tests/bench_compare.py`)
-  - PCRE2 development files (`libpcre2-dev`, or a local build) for the
-    differential-test oracle
+  - Python 3 (for `tests/benchmark-test/bench_compare.py`)
+
+The differential suite needs no PCRE2 installation: its `build.zig.zon`
+fetches the pinned PCRE2 release (hash-locked) and its `build.zig` compiles
+it from source with Zig's bundled C compiler.
 
 ## Building and testing
 
 ```text
 zig build test          # run the full test suite
 zig build               # build the library
-zig build dump          # build the capture dumper for the differential test
+cd tests/differential-test && zig build diff   # run the differential suite
 zig build -Doptimize=ReleaseFast bench   # build the benchmark binary
 ```
 
-The test suite (the `tests/functional-tests/*.zig` roots, wired into `build.zig`) covers
+The test suite (the `tests/functional-test/*.zig` roots, wired into `build.zig`) covers
 parser, compiler, Pike VM, and
 backtracking-engine behaviour, comptime/runtime parity, capture regressions,
 and PCRE2-parity cases for nullable-loop captures.
 
 Please run `zig fmt` on anything you touch, and keep new code covered by
-tests (add them to the matching `tests/functional-tests/*.zig` root, or create a new root
+tests (add them to the matching `tests/functional-test/*.zig` root, or create a new root
 wired into the same `zig build test` step).
 
 ### Differential tests
 
-Run the differential tests against a PCRE2 reference dumper:
+Run the suite (the pinned PCRE2 oracle is compiled from source by the
+suite's build and linked into the diff binary in-process):
 
 ```text
-python tests/differential-tests/differential.py tests/differential-tests/zcre-dump tests/differential-tests/pcre2_dump
+cd tests/differential-test
+zig build diff
 ```
 
-It generates a deterministic corpus (fixed seed) of patterns — including
-look-around, back-references, atomic groups, and nullable repeats — runs each
-`(pattern, input, mode)` combination through both engines, and compares every
-capture group.
+The suite is driven by `data/patterns.zig`, a hand-written catalog organized by
+the 18 syntax categories of the website's Syntax Overview page. The catalog
+carries no prose: each case's `.syntax` label lives in `data/labels.zig`, in the
+same position, and the two tables are checked for alignment at comptime. Every
+pattern is
+compiled as its own compilation unit (a comptime `zcre.regex()` call — a
+rejection is reported as a `compile_error` data point, not a build failure,
+and counts as agreement when PCRE2 rejects it too), then compared against the
+PCRE2 oracle on each of its inputs. The runner's exit code reflects only
+whether the pipeline itself ran: mismatches and engine errors are data in
+the generated report.
+
+After a run, `zig build result-publish` refreshes the summary blocks in both READMEs,
+the comparison pages, and the site index pages, and writes the full report to
+`website/data/differential-result.md` (+ `.zh-CN.md`). Publishing works from
+any machine; CI signs its runs with `--signature "CI · GitHub Actions"`.
+
+When adding patterns: put them in the matching category array, add the English
+syntax-point label at the same position in `data/labels.zig` and the Chinese
+one in `data/labels.zh-CN.zig` (completeness is enforced at comptime), and
+re-validate that every pattern
+still compiles under the pinned PCRE2 with `zig build pattern-validate`
+(a maintenance-only tool linking the same PCRE2).
 
 ### Benchmark tests
 
@@ -66,18 +89,21 @@ Run the benchmark comparison (zcre vs CTRE):
 
 ```text
 zig build -Doptimize=ReleaseFast -Dcpu=native bench
-cmake -S tests/benchmark-tests -B tests/benchmark-tests/ctre-build -DCMAKE_BUILD_TYPE=Release
-cmake --build tests/benchmark-tests/ctre-build --config Release
+cmake -S tests/benchmark-test -B tests/benchmark-test/ctre-build -DCMAKE_BUILD_TYPE=Release
+cmake --build tests/benchmark-test/ctre-build --config Release
 
-python tests/benchmark-tests/bench_compare.py --zcre tests/benchmark-tests/zcre-bench \
-    --ctre tests/benchmark-tests/ctre-build/ctre-bench --rounds 5 --repeats 3
+python tests/benchmark-test/bench_compare.py --zcre tests/benchmark-test/zcre-bench \
+    --ctre tests/benchmark-test/ctre-build/ctre-bench --rounds 5 --repeats 3
 ```
 
 ## Where help is most useful
 
 - **Benchmarking**: the CTRE side of the benchmark harness is a CMake project;
   improving it (or adding a new engine to the comparison) is a good contribution.
-- **Differential corpus**: the fixed-seed corpus covers common edge cases, but
-  a broader fuzzing harness would catch more.
+- **Differential coverage**: add new patterns to the matching category array in
+  `tests/differential-test/data/patterns.zig` (with matching labels in
+  `data/labels.zig` and `data/labels.zh-CN.zig`, re-validated with
+  `zig build pattern-validate`);
+  a broader fuzzing harness would also catch more.
 - **Docs**: if a PCRE2 feature is missing or ambiguous, a short write-up
   with a test case is very welcome.

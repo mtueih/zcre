@@ -51,7 +51,13 @@ export default defineConfig({
         },
         {
           label: 'Reference',
-          items: [{ slug: 'syntax' }, { slug: 'api' }, { slug: 'compatibility' }],
+          items: [
+            { slug: 'syntax-overview' },
+            { slug: 'syntax' },
+            { slug: 'api' },
+            { slug: 'compatibility' },
+            { slug: 'differential-result' },
+          ],
         },
         {
           label: 'Project',
