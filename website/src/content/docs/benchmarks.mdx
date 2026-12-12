@@ -15,7 +15,7 @@ below are generated from the latest CI run — one section per platform
 
 <BenchmarkResults
     emptyTitle="No CI results yet"
-    emptyNote="This table is refreshed automatically by the Benchmark tests workflow on every push to main. It will appear here after the first run."
+    emptyNote="This table is refreshed automatically by the Benchmark Test workflow on every push to main. It will appear here after the first run."
 />
 
 ## Scenario matrix
@@ -64,11 +64,11 @@ below are generated from the latest CI run — one section per platform
   compare across runner generations.
 
 CTRE version used by the benchmark harness: v3.11.0 (pinned in
-[`tests/benchmark-tests/CMakeLists.txt`](https://github.com/mtueih/zcre/blob/main/tests/benchmark-tests/CMakeLists.txt)).
+[`tests/benchmark-test/CMakeLists.txt`](https://github.com/mtueih/zcre/blob/main/tests/benchmark-test/CMakeLists.txt)).
 
 ## Pass/fail policy
 
-The Benchmark tests workflow is an **informational integration test**:
+The Benchmark Test workflow is an **informational integration test**:
 
 - There is no timing threshold and no pass/fail comparison against CTRE.
   Being slower or faster than CTRE never fails the job.
@@ -84,15 +84,15 @@ The Benchmark tests workflow is an **informational integration test**:
 
    ```text
    zig build -Doptimize=ReleaseFast -Dcpu=native bench
-   cmake -S tests/benchmark-tests -B tests/benchmark-tests/ctre-build -DCMAKE_BUILD_TYPE=Release
-   cmake --build tests/benchmark-tests/ctre-build --config Release
+   cmake -S tests/benchmark-test -B tests/benchmark-test/ctre-build -DCMAKE_BUILD_TYPE=Release
+   cmake --build tests/benchmark-test/ctre-build --config Release
    ```
 
 2. Run the comparison (best of N runs per scenario):
 
    ```text
-   python tests/benchmark-tests/bench_compare.py --zcre tests/benchmark-tests/zcre-bench \
-       --ctre tests/benchmark-tests/ctre-build/ctre-bench --rounds 5 --repeats 3 --label <env>
+   python tests/benchmark-test/bench_compare.py --zcre tests/benchmark-test/zcre-bench \
+       --ctre tests/benchmark-test/ctre-build/ctre-bench --rounds 5 --repeats 3 --label <env>
    ```
 
 3. When reporting an optimization, include the table, the machine class, the

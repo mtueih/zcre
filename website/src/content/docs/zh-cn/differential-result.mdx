@@ -1,0 +1,41 @@
+---
+title: 差分测试结果
+description: zcre 对 PCRE2 的逐类别差分验证——汇总计数与完整的逐输入失败明细。
+---
+
+import DifferentialResults from '../../../components/DifferentialResults.astro';
+
+手工模式库（见[语法概览](/zh-cn/syntax-overview/)）中的每个模式都经 zcre 与
+PCRE2 双方编译，并在每条输入上对比。一个模式只有当**全部输入都一致**时才算
+通过；任何失配、PCRE2 接受而 zcre 拒绝的编译错误、引擎错误，都会作为数据如实
+列在下方，绝不隐藏。两个引擎都拒绝的模式计为一致（对等拒绝），这与
+[筛选原则](/zh-cn/compatibility/)相符。
+
+报告由 `tests/differential-test` 中的 `zig build result-publish` 在每次差分运行后
+重新生成——无论来自 CI 还是任何开发机。出处行记录运行的时间与机器信息；自动化
+运行通过 `--signature` 署名。
+
+<DifferentialResults
+    file="differential-result.zh-CN.md"
+    emptyTitle="尚未发布结果"
+    emptyNote="首次执行 `zig build diff && zig build result-publish` 后，本报告将出现在这里。"
+/>
+
+## 如何阅读本报告
+
+- **汇总表**——每个语法类别一行：模式总数、全部输入均通过的数量、至少有一条
+  输入未通过的数量。
+- **失败明细表**——只有存在失败的类别才有明细表。每个未通过模式占一个 rowspan
+  块，列出*全部*输入及两个引擎的原始输出（`OK start end …` 区间、`NO` 或
+  `ERR`）。
+- 输入以可见转义显示（`\n`、`\t`、`\xNN`）；空输入会明确标注。
+
+## 本地复现
+
+```text
+cd tests/differential-test
+zig build diff           # 用两个引擎编译每个模式并逐输入对比
+zig build result-publish  # 刷新本页数据与 README 摘要
+```
+
+完整工作流（包括如何向模式库添加模式）见[参与贡献](/zh-cn/contributing/)。

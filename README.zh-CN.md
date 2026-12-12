@@ -6,9 +6,7 @@
 
 # zcre
 
-[![功能测试](https://github.com/mtueih/zcre/actions/workflows/functional-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/functional-tests.yml)
-[![差分测试](https://github.com/mtueih/zcre/actions/workflows/differential-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/differential-tests.yml)
-[![基准测试](https://github.com/mtueih/zcre/actions/workflows/benchmark-tests.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/benchmark-tests.yml)
+[![功能测试](https://github.com/mtueih/zcre/actions/workflows/functional-test.yml/badge.svg)](https://github.com/mtueih/zcre/actions/workflows/functional-test.yml)
 
 
 
@@ -27,12 +25,10 @@ Unicode 属性转义与字素簇。
 - **实用的 PCRE 语义。** 普通模式由 Pike VM 执行，保持 leftmost-first（Perl）
   优先级语义；线性引擎无法表达的结构——反向引用、原子组、占有量词、可匹配
   空串的无界循环——则回退到一个有界回溯引擎，并保持 PCRE 的捕获语义。
-- **以 PCRE2 10.49 为基准做差分验证。** 差分测试套件（`tests/differential-tests/differential.py`）
-  以手工整理的语法目录为中心，并以确定性的自动生成语料补充。
-                  <!-- differential-results:start -->
-  差分测试锚定 **PCRE2 10.49**。当前整理出的语法矩阵覆盖 **17 个已支持**语法族，并将 **4 个构造**保留为显式跳过占位。CI 目前实际执行 **9,162 次对比，0 次不一致**。
-  <!-- differential-results:end -->
-- **与 CTRE 成对基准测试。** `tests/benchmark-tests/` 中的成对基准让两个引擎在同一个进程布局
+- **以 PCRE2 10.49 为基准做差分验证。** 差分测试套件（`tests/differential-test/`）
+  将手工编写的语法目录中的每个模式独立编译，并在每个输入上与 PCRE2 基准对比。
+  最新结果见下文[差分测试结果](#差分测试结果)。
+- **与 CTRE 成对基准测试。** `tests/benchmark-test/` 中的成对基准让两个引擎在同一个进程布局
   下运行完全相同的工作负载，并先校验双方命中数与校验和一致，再比较耗时。
   [CTRE](https://github.com/hanickadot/compile-time-regular-expressions) 是
   一个仅头文件的 C++20 编译期正则库；基准工具链锚定 v3.11.0（最新发行版），
@@ -40,9 +36,11 @@ Unicode 属性转义与字素簇。
 
 ### 设计目标
 
-- **PCRE2 是兼容性基准。** zcre 的目标是完整支持 PCRE2 的模式语法以及同等的
-  功能集——匹配、捕获、迭代、替换。任何不支持的构造都会响亮地失败（返回带
-  偏移量的编译错误），绝不产生行为上悄然的分歧。差分测试套件为此提供保障。
+- **PCRE2 是兼容性参考。** zcre 对经过刻意筛选的 PCRE2 语法子集遵循 PCRE2
+  语义：历史兼容包袱与引擎调优开关按设计剔除；受支持集合内的构造要么行为与
+  PCRE2 一致，要么响亮地失败（返回带偏移量的编译错误）——绝不悄然分歧。
+  [语法参考](https://zcre.pages.dev/zh-cn/syntax/)记录了筛选原则；差分测试
+  套件为此提供保障。
 - **API 设计同样以 PCRE2 为参考。** zcre 提供的方法集合对应 PCRE2 的能力
   ——搜索、全匹配、捕获提取、迭代、替换。PCRE2 是*有哪些能力、行为如何*
   的参考；具体的签名与命名则站在 Zig 语言的角度选择最合适的方案（例如
@@ -51,8 +49,9 @@ Unicode 属性转义与字素簇。
 - **编译期优先，运行期补全。** 编译期与运行期模式共用同一个解析器、同一个
   编译器和同一对引擎，因此两者支持的语法完全相同——这是结构性保证，而非
   约定。若某个构造在 comptime 中确实难以实现，可以让运行期路径先行支持；
-  [兼容性页面](https://zcre.pages.dev/zh-cn/compatibility/)记录了每个
-  PCRE2 构造的支持状态，并罗列了编译期与运行期 API 的差异。
+  [语法参考](https://zcre.pages.dev/zh-cn/syntax/)按类别记录受支持的语法集合，
+  [兼容性页面](https://zcre.pages.dev/zh-cn/compatibility/)罗列了编译期与
+  运行期 API 的差异。
 
 ### 与 CTRE 的功能对比
 
@@ -84,10 +83,207 @@ Unicode 属性转义与字素簇。
 | 字素簇 `\X` | ✅（UTF 模式） | ⚠️ |
 | `(*UTF)` / `(*UCP)` Unicode 模式 | ✅ | ❌ |
 
+## 差分测试
+
+手工模式库按[语法概览](https://zcre.pages.dev/zh-cn/syntax-overview/)的 18 个
+语法类别组织，每个模式都经两个引擎编译，并在每条输入上与锚定版本的 PCRE2
+对比。下面的摘要由每次运行（CI 或开发机）后的 `zig build result-publish` 刷新；
+完整的逐类别报告——含每个未通过模式的全部输入——见
+[差分测试结果页](https://zcre.pages.dev/zh-cn/differential-result/)。
+
+<!-- differential-result:start -->
+## 差分测试结果
+
+手工模式库中的每个模式都经 zcre 与 PCRE2 双方编译，并在每条输入上对比。分类与[语法概览](/zh-cn/syntax-overview/)一致。
+
+---
+
+运行: 2026-12-12T13:31:39Z · windows/x86_64 · zig 0.17.1 · PCRE2 10.49 2026-09-28
+
+### 按类别汇总
+
+| 类别 | 模式数 | 通过 | 未通过 |
+| --- | ---: | ---: | ---: |
+| 字面量与转义 | 21 | 19 | 2 |
+| 字符类型 | 12 | 12 | 0 |
+| Unicode 属性与字素簇 | 10 | 10 | 0 |
+| 字符类 | 36 | 30 | 6 |
+| 锚点与边界 | 9 | 8 | 1 |
+| 点号与换行处理 | 9 | 7 | 2 |
+| 分组与捕获 | 12 | 12 | 0 |
+| 量词与原子组 | 22 | 22 | 0 |
+| 反向引用 | 8 | 7 | 1 |
+| 断言 | 19 | 19 | 0 |
+| 递归与子程序调用 | 10 | 10 | 0 |
+| 条件组 | 13 | 12 | 1 |
+| 注释与扩展模式 | 3 | 3 | 0 |
+| 内联选项 | 16 | 14 | 2 |
+| 回溯控制动词 | 17 | 17 | 0 |
+| Callout | 10 | 3 | 7 |
+| 文字运行与子串扫描 | 6 | 0 | 6 |
+| 模式起始设置 | 9 | 6 | 3 |
+| **合计** | 242 | 211 | 31 |
+
+### 各类别失败明细
+
+只列出存在未通过模式的类别；每个未通过模式的全部输入都会展示。
+
+#### 字面量与转义
+
+<table>
+<thead>
+<tr><th>模式</th><th>语法点</th><th>输入</th><th>匹配模式</th><th>结果</th><th>PCRE2</th><th>zcre</th></tr>
+</thead>
+<tbody>
+<tr><td rowspan="1"><code>a\Q\E+</code></td><td rowspan="1">空 \Q\E 保留可加量词性</td><td><code>aaa</code></td><td>full</td><td>失配</td><td><code>OK 0 3</code></td><td><code>NO</code></td></tr>
+<tr><td rowspan="1"><code>a\0b</code></td><td rowspan="1">\0 八进制需要数字</td><td><code>a\x00b</code></td><td>search</td><td>编译失败</td><td><code>OK 0 3</code></td><td><code>at byte 1: octal escape requires at least one digit</code></td></tr>
+</tbody>
+</table>
+
+#### 字符类
+
+<table>
+<thead>
+<tr><th>模式</th><th>语法点</th><th>输入</th><th>匹配模式</th><th>结果</th><th>PCRE2</th><th>zcre</th></tr>
+</thead>
+<tbody>
+<tr><td rowspan="2"><code>(?[[a-z]|[0-9]])+</code></td><td rowspan="2">(?[...]) 并集</td><td><code>abc123</code></td><td>search</td><td>编译失败</td><td><code>OK 0 6</code></td><td><code>at byte 2: unsupported group construct</code></td></tr>
+<tr><td><code> </code></td><td>search</td><td>编译失败</td><td><code>NO</code></td><td><code>at byte 2: unsupported group construct</code></td></tr>
+<tr><td rowspan="2"><code>(?[[a-z]&amp;[aeiou]])+</code></td><td rowspan="2">(?[...]) 交集</td><td><code>aeiou</code></td><td>search</td><td>编译失败</td><td><code>OK 0 5</code></td><td><code>at byte 2: unsupported group construct</code></td></tr>
+<tr><td><code>bcd</code></td><td>search</td><td>编译失败</td><td><code>NO</code></td><td><code>at byte 2: unsupported group construct</code></td></tr>
+<tr><td rowspan="2"><code>(?[[a-z]-[aeiou]])+</code></td><td rowspan="2">(?[...]) 差集</td><td><code>bcdfg</code></td><td>search</td><td>编译失败</td><td><code>OK 0 5</code></td><td><code>at byte 2: unsupported group construct</code></td></tr>
+<tr><td><code>aeiou</code></td><td>search</td><td>编译失败</td><td><code>NO</code></td><td><code>at byte 2: unsupported group construct</code></td></tr>
+<tr><td rowspan="2"><code>(?[![a-z]])+</code></td><td rowspan="2">(?[...]) 补集</td><td><code>123</code></td><td>search</td><td>编译失败</td><td><code>OK 0 3</code></td><td><code>at byte 2: unsupported group construct</code></td></tr>
+<tr><td><code>abc</code></td><td>search</td><td>编译失败</td><td><code>NO</code></td><td><code>at byte 2: unsupported group construct</code></td></tr>
+<tr><td rowspan="2"><code>[\k]+</code></td><td rowspan="2">类内 \k（PCRE2 接受）</td><td><code>kk</code></td><td>search</td><td>编译失败</td><td><code>OK 0 2</code></td><td><code>at byte 1: unknown escape sequence in character class</code></td></tr>
+<tr><td><code>a</code></td><td>search</td><td>编译失败</td><td><code>NO</code></td><td><code>at byte 1: unknown escape sequence in character class</code></td></tr>
+<tr><td rowspan="2"><code>[\B]</code></td><td rowspan="2">类内 \B（PCRE2 拒绝）</td><td><code>B</code></td><td>search</td><td>PCRE2 错误</td><td><code>ERR</code></td><td><code>OK 0 1</code></td></tr>
+<tr><td><code>a</code></td><td>search</td><td>PCRE2 错误</td><td><code>ERR</code></td><td><code>NO</code></td></tr>
+</tbody>
+</table>
+
+#### 锚点与边界
+
+<table>
+<thead>
+<tr><th>模式</th><th>语法点</th><th>输入</th><th>匹配模式</th><th>结果</th><th>PCRE2</th><th>zcre</th></tr>
+</thead>
+<tbody>
+<tr><td rowspan="2"><code>\Gabc</code></td><td rowspan="2">\G 首个匹配位置</td><td><code>abc</code></td><td>search</td><td>一致</td><td><code>OK 0 3</code></td><td><code>OK 0 3</code></td></tr>
+<tr><td><code>xabc</code></td><td>search</td><td>失配</td><td><code>NO</code></td><td><code>OK 1 4</code></td></tr>
+</tbody>
+</table>
+
+#### 点号与换行处理
+
+<table>
+<thead>
+<tr><th>模式</th><th>语法点</th><th>输入</th><th>匹配模式</th><th>结果</th><th>PCRE2</th><th>zcre</th></tr>
+</thead>
+<tbody>
+<tr><td rowspan="2"><code>(*CRLF)a.b</code></td><td rowspan="2">(*CRLF) 换行约定</td><td><code>a\rb</code></td><td>search</td><td>一致</td><td><code>OK 0 3</code></td><td><code>OK 0 3</code></td></tr>
+<tr><td><code>a\nb</code></td><td>search</td><td>失配</td><td><code>OK 0 3</code></td><td><code>NO</code></td></tr>
+<tr><td rowspan="3"><code>(*BSR_UNICODE)(*UTF)\R</code></td><td rowspan="3">(*BSR_UNICODE) \R Unicode 换行</td><td><code>\r\n</code></td><td>search</td><td>一致</td><td><code>OK 0 2</code></td><td><code>OK 0 2</code></td></tr>
+<tr><td><code>\n</code></td><td>search</td><td>一致</td><td><code>OK 0 1</code></td><td><code>OK 0 1</code></td></tr>
+<tr><td><code>\u{2028}</code></td><td>search</td><td>失配</td><td><code>OK 0 3</code></td><td><code>NO</code></td></tr>
+</tbody>
+</table>
+
+#### 反向引用
+
+<table>
+<thead>
+<tr><th>模式</th><th>语法点</th><th>输入</th><th>匹配模式</th><th>结果</th><th>PCRE2</th><th>zcre</th></tr>
+</thead>
+<tbody>
+<tr><td rowspan="2"><code>(?&lt;x&gt;a|b)\g{x}</code></td><td rowspan="2">\g{name} 命名反向引用</td><td><code>aa</code></td><td>full</td><td>编译失败</td><td><code>OK 0 2 0 1</code></td><td><code>at byte 9: missing number in \g back-reference</code></td></tr>
+<tr><td><code>ab</code></td><td>search</td><td>编译失败</td><td><code>NO</code></td><td><code>at byte 9: missing number in \g back-reference</code></td></tr>
+</tbody>
+</table>
+
+#### 条件组
+
+<table>
+<thead>
+<tr><th>模式</th><th>语法点</th><th>输入</th><th>匹配模式</th><th>结果</th><th>PCRE2</th><th>zcre</th></tr>
+</thead>
+<tbody>
+<tr><td rowspan="2"><code>(?(?C1)(?=x)yes|no)</code></td><td rowspan="2">(?(?Cn)...) callout 条件</td><td><code>xyes</code></td><td>full</td><td>编译失败</td><td><code>NO</code></td><td><code>at byte 2: invalid assertion condition</code></td></tr>
+<tr><td><code>no</code></td><td>full</td><td>编译失败</td><td><code>OK 0 2</code></td><td><code>at byte 2: invalid assertion condition</code></td></tr>
+</tbody>
+</table>
+
+#### 内联选项
+
+<table>
+<thead>
+<tr><th>模式</th><th>语法点</th><th>输入</th><th>匹配模式</th><th>结果</th><th>PCRE2</th><th>zcre</th></tr>
+</thead>
+<tbody>
+<tr><td rowspan="2"><code>(*UTF)(*UCP)(?aD)\d+</code></td><td rowspan="2">(?aD) ASCII 限制 \d</td><td><code>123</code></td><td>search</td><td>一致</td><td><code>OK 0 3</code></td><td><code>OK 0 3</code></td></tr>
+<tr><td><code>١</code></td><td>search</td><td>失配</td><td><code>NO</code></td><td><code>OK 0 2</code></td></tr>
+<tr><td rowspan="2"><code>(*UTF)(*UCP)(?aS)\s+</code></td><td rowspan="2">(?aS) ASCII 限制 \s</td><td><code> \t</code></td><td>search</td><td>一致</td><td><code>OK 0 2</code></td><td><code>OK 0 2</code></td></tr>
+<tr><td><code> </code></td><td>search</td><td>失配</td><td><code>NO</code></td><td><code>OK 0 2</code></td></tr>
+</tbody>
+</table>
+
+#### Callout
+
+<table>
+<thead>
+<tr><th>模式</th><th>语法点</th><th>输入</th><th>匹配模式</th><th>结果</th><th>PCRE2</th><th>zcre</th></tr>
+</thead>
+<tbody>
+<tr><td rowspan="1"><code>(?C'hello')a</code></td><td rowspan="1">(?C'string') callout</td><td><code>a</code></td><td>search</td><td>编译失败</td><td><code>OK 0 1</code></td><td><code>at byte 2: invalid callout syntax</code></td></tr>
+<tr><td rowspan="1"><code>(?C`hello`)a</code></td><td rowspan="1">(?C`string`) callout</td><td><code>a</code></td><td>search</td><td>编译失败</td><td><code>OK 0 1</code></td><td><code>at byte 2: invalid callout syntax</code></td></tr>
+<tr><td rowspan="1"><code>(?C^hello^)a</code></td><td rowspan="1">(?C^string^) callout</td><td><code>a</code></td><td>search</td><td>编译失败</td><td><code>OK 0 1</code></td><td><code>at byte 2: invalid callout syntax</code></td></tr>
+<tr><td rowspan="1"><code>(?C%hello%)a</code></td><td rowspan="1">(?C%string%) callout</td><td><code>a</code></td><td>search</td><td>编译失败</td><td><code>OK 0 1</code></td><td><code>at byte 2: invalid callout syntax</code></td></tr>
+<tr><td rowspan="1"><code>(?C#hello#)a</code></td><td rowspan="1">(?C#string#) callout</td><td><code>a</code></td><td>search</td><td>编译失败</td><td><code>OK 0 1</code></td><td><code>at byte 2: invalid callout syntax</code></td></tr>
+<tr><td rowspan="1"><code>(?C$hello$)a</code></td><td rowspan="1">(?C$string$) callout</td><td><code>a</code></td><td>search</td><td>编译失败</td><td><code>OK 0 1</code></td><td><code>at byte 2: invalid callout syntax</code></td></tr>
+<tr><td rowspan="1"><code>(?C{hello})a</code></td><td rowspan="1">(?C{string}) callout</td><td><code>a</code></td><td>search</td><td>编译失败</td><td><code>OK 0 1</code></td><td><code>at byte 2: invalid callout syntax</code></td></tr>
+</tbody>
+</table>
+
+#### 文字运行与子串扫描
+
+<table>
+<thead>
+<tr><th>模式</th><th>语法点</th><th>输入</th><th>匹配模式</th><th>结果</th><th>PCRE2</th><th>zcre</th></tr>
+</thead>
+<tbody>
+<tr><td rowspan="1"><code>(*UTF)(*sr:\w+)</code></td><td rowspan="1">(*sr:...) 文字运行</td><td><code>abc123</code></td><td>search</td><td>编译失败</td><td><code>OK 0 6</code></td><td><code>at byte 8: unsupported (*...) construct</code></td></tr>
+<tr><td rowspan="1"><code>(*UTF)(*asr:\w+)</code></td><td rowspan="1">(*asr:...) 原子文字运行</td><td><code>abc123</code></td><td>search</td><td>编译失败</td><td><code>OK 0 6</code></td><td><code>at byte 8: unsupported (*...) construct</code></td></tr>
+<tr><td rowspan="1"><code>(*UTF)(*script_run:\w+)</code></td><td rowspan="1">(*script_run:...) 长名形式</td><td><code>abc123</code></td><td>search</td><td>编译失败</td><td><code>OK 0 6</code></td><td><code>at byte 8: unsupported (*...) construct</code></td></tr>
+<tr><td rowspan="1"><code>(*UTF)(*atomic_script_run:\w+)</code></td><td rowspan="1">(*atomic_script_run:...) 长名形式</td><td><code>abc123</code></td><td>search</td><td>编译失败</td><td><code>OK 0 6</code></td><td><code>at byte 8: unsupported (*...) construct</code></td></tr>
+<tr><td rowspan="1"><code>(a)(*scs:(1)b)</code></td><td rowspan="1">(*scs:...) 子串扫描</td><td><code>ab</code></td><td>search</td><td>编译失败</td><td><code>NO</code></td><td><code>at byte 5: unsupported (*...) construct</code></td></tr>
+<tr><td rowspan="1"><code>(a)(*scan_substring:(1)b)</code></td><td rowspan="1">(*scan_substring:...) 长名形式</td><td><code>ab</code></td><td>search</td><td>编译失败</td><td><code>NO</code></td><td><code>at byte 5: unsupported (*...) construct</code></td></tr>
+</tbody>
+</table>
+
+#### 模式起始设置
+
+<table>
+<thead>
+<tr><th>模式</th><th>语法点</th><th>输入</th><th>匹配模式</th><th>结果</th><th>PCRE2</th><th>zcre</th></tr>
+</thead>
+<tbody>
+<tr><td rowspan="1"><code>(*UTF8)é</code></td><td rowspan="1">(*UTF8) 别名</td><td><code>é</code></td><td>full</td><td>编译失败</td><td><code>OK 0 2</code></td><td><code>at byte 2: unsupported (*...) construct</code></td></tr>
+<tr><td rowspan="2"><code>(*NOTEMPTY)a*</code></td><td rowspan="2">(*NOTEMPTY) 禁止空匹配</td><td><code>a</code></td><td>search</td><td>一致</td><td><code>OK 0 1</code></td><td><code>OK 0 1</code></td></tr>
+<tr><td><em>（空）</em></td><td>search</td><td>失配</td><td><code>NO</code></td><td><code>OK 0 0</code></td></tr>
+<tr><td rowspan="2"><code>(*UTF)(*TURKISH_CASING)(?i)i</code></td><td rowspan="2">(*TURKISH_CASING) 带点/无点 i</td><td><code>İ</code></td><td>search</td><td>失配</td><td><code>OK 0 2</code></td><td><code>NO</code></td></tr>
+<tr><td><code>I</code></td><td>search</td><td>失配</td><td><code>NO</code></td><td><code>OK 0 1</code></td></tr>
+</tbody>
+</table>
+
+
+带样式的完整报告见[差分测试结果](https://zcre.pages.dev/zh-cn/differential-result/)。
+
+<!-- differential-result:end -->
+
 ## 性能基准
 
 性能数据是**由 CI 实时实测、与 CTRE 成对比较**得到的：
-[基准测试工作流](.github/workflows/benchmark-tests.yml)会在 Linux、macOS、
+[基准测试工作流](.github/workflows/benchmark-test.yml)会在 Linux、macOS、
 Windows 三种运行器上重新测量完整的场景矩阵——**平台 × 语料密度 × 结果
 用法**——并在每次推送到 `main` 后自动刷新下表。该工作流是信息性的：耗时
 没有通过/失败阈值，不会因为 zcre 比 CTRE 快或慢而判定失败；只有当基准
@@ -120,7 +316,7 @@ _Generated 2026-12-08T03:48Z · commit `9fa363a6` · full report: [benchmark-res
 
 与此相对，上文中的**功能对比表**是平台无关的静态内容：它反映 zcre 支持的
 语法与 CTRE 文档声明的能力，只在任一方变化时手工更新。功能正确性不依赖
-CI 运行——它由差分测试套件确立，可随时用 `tests/differential-tests/differential.py` 在本地
+CI 运行——它由差分测试套件确立，可随时在 `tests/differential-test/` 中用 `zig build diff` 在本地
 复现。
 
 ## 项目官网
@@ -235,42 +431,18 @@ API 使用相同的 `$0`…`$9`、`${name}`、`$$` 替换模板。`compileRuntim
 
 ## 支持的语法
 
-- 字面量、`.`、字符类与区间、否定字符类，以及 `[[:digit:]]` 等 POSIX 字符类，
-  还有 BSD 词边界 `[[:<:]]` / `[[:>:]]`
-- 贪婪、懒惰与占有形式的 `*`、`+`、`?` 以及 `{m}`、`{m,n}`、`{m,}`
-- 编号捕获、非捕获组、交替分支，以及 `(?<name>...)` / `(?P<name>...)` 命名捕获
-- 分支重置组 `(?|...)`；`(?J)` 下允许重复的捕获组名
-- 编号反向引用（`\1`、`\g{1}`）、命名引用（`\k<name>`、`\g{name}`、
-  `(?P=name)`）与相对引用（`\g{-1}`、`\g{+1}`）
-- 正/负向前行环视，含非原子前瞻（`(?*...)` / `(*napla:...)`）；正/负向
-  后行环视（定宽或变宽，但不能无界）
-- 原子组 `(?>...)`
-- 递归 `(?R)` / `(?0)`、绝对与相对子程序调用，以及 `(?(DEFINE)...)` 子程序定义
-- 条件组：组号、命名、递归、断言与 `VERSION` 条件
-- 回溯控制动词：`(*ACCEPT)`、`(*FAIL)`、`(*COMMIT)`、`(*PRUNE)`、
-  `(*SKIP)`、`(*THEN)`、`(*MARK:name)`
-- `\K` 匹配起点重置
-- 内联旗标 `i`、`m`、`s`、`x`、`xx`（扩展自由格式）、`U`（默认懒惰）、
-  `n`（不自动捕获）、`J`（允许重名），含 `(?i:...)` 等作用域形式与 `(?^)` 重置形式
-- 锚点 `^`、`$`、`\A`、`\z`、`\Z`、`\G`，词边界 `\b` / `\B`
-- 简写类 `\d`、`\w`、`\s`、`\h`、`\v` 及其大写否定形式；`\Q...\E`（含字符类
-  内部）；`\x{hhhh}`、`\N{U+hhhh}`（UTF 模式）；常用控制、十六进制、八进制与
-  换行转义，包括 `\R`
-- Unicode 属性转义 `\p{...}` / `\P{...}` 与字素簇 `\X`，在 `(*UTF)` 模式下
-  可用；`(*UCP)` 模式下 `\w`、`\d`、`\s`、`\b` 与大小写不敏感匹配使用
-  Unicode 语义
-- Callout `(?C)` / `(?C123)` / `(?C"name")`——通过 `RuntimeRegex.setCallout`
-  在运行期路径支持；编译期路径静默忽略
-- 非原子后行 `(?*<=...)` / `(*naplb:...)`
-- 换行约定：`(*CR)`、`(*LF)`、`(*CRLF)`、`(*ANYCRLF)`、`(*ANY)`、`(*NUL)`，
-  以及 `\R` 的 `(*BSR_ANYCRLF)` / `(*BSR_UNICODE)`
+受支持的语法集合对经过刻意筛选的 PCRE2 语法子集遵循 PCRE2 语义，按 18 个类别
+组织——字面量与转义、字符类型、Unicode 属性、字符类、锚点、点号与换行处理、
+分组与捕获、量词、反向引用、断言、递归、条件组、注释与扩展模式、内联选项、
+回溯控制动词、callout、文字运行、模式起始设置。权威的逐类别参考——包括按设计
+剔除的构造及其理由——在官网：
+
+- [语法概览](https://zcre.pages.dev/zh-cn/syntax-overview/)——18 类语法地图
+- [语法参考](https://zcre.pages.dev/zh-cn/syntax/)——逐构造细节与筛选原则
 
 默认情况下匹配面向字节：`.` 与字符类一次消费一个字节，`\w`、`\b` 与大小写折叠
 使用 ASCII 语义。`(*UTF)` 切换到码点模式；`(*UCP)` 为简写类附加 Unicode 属性
-语义。后行必须是有限宽（变宽可接受，无界则报错）。POSIX 核对元素
-（`[[.name.]]`）与等价类（`[[=name=]]`）被拒绝，与 PCRE2 10.49 行为一致。
-[兼容性页面](https://zcre.pages.dev/zh-cn/compatibility/)阐述了目标，逐条记录了每个
-PCRE2 构造的支持状态，并罗列了编译期与运行期 API 的差异。
+语义。不支持的构造会响亮地失败——返回带偏移量的编译错误，绝不悄然分歧。
 
 `Options.max_instructions` 限制解析/编译展开规模，零表示使用默认上限。
 
@@ -291,17 +463,16 @@ PCRE2 构造的支持状态，并罗列了编译期与运行期 API 的差异。
 | `src/unicode_tables.zig` | 由 UCD 17.0.0 生成的 Unicode 数据表 |
 | `src/root.zig` | 公共 API |
 | `tests/*.zig` | 黑盒 API 测试套件，为控制编译内存而拆分 |
-| `tests/differential-tests/` | PCRE2 差分测试套件：语料生成器与捕获导出器 |
-| `tests/benchmark-tests/` | 成对的 zcre / CTRE 基准程序与报告脚本 |
+| `tests/differential-test/` | PCRE2 差分测试套件：手工编写的模式目录、按模式编译的探针运行器、进程内 PCRE2 基准 |
+| `tests/benchmark-test/` | 成对的 zcre / CTRE 基准程序与报告脚本 |
 
 ## 开发
 
 ```text
 zig build test                                   # 运行测试套件
 zig build -Doptimize=ReleaseFast bench           # 构建 zcre 基准程序
-zig build dump                                   # 构建差分测试导出器
-python tests/differential-tests/differential.py <zcre-dump> <pcre2-dump>
-python tests/benchmark-tests/bench_compare.py --zcre ... --ctre ... --rounds 5
+cd tests/differential-test && zig build diff   # 运行 PCRE2 差分测试套件（PCRE2 会自动从源码构建）
+python tests/benchmark-test/bench_compare.py --zcre ... --ctre ... --rounds 5
 ```
 
 环境配置、差分测试流程、基准协议与适合新人的议题见

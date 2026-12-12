@@ -54,7 +54,7 @@ CI 运行自动生成——每个平台（Linux、macOS、Windows）一节。
   代际比较。
 
 基准工具链使用的 CTRE 版本：v3.11.0（固定于
-[`tests/benchmark-tests/CMakeLists.txt`](https://github.com/mtueih/zcre/blob/main/tests/benchmark-tests/CMakeLists.txt)）。
+[`tests/benchmark-test/CMakeLists.txt`](https://github.com/mtueih/zcre/blob/main/tests/benchmark-test/CMakeLists.txt)）。
 
 ## 通过/失败策略
 
@@ -72,15 +72,15 @@ CI 运行自动生成——每个平台（Linux、macOS、Windows）一节。
 
    ```text
    zig build -Doptimize=ReleaseFast -Dcpu=native bench
-   cmake -S tests/benchmark-tests -B tests/benchmark-tests/ctre-build -DCMAKE_BUILD_TYPE=Release
-   cmake --build tests/benchmark-tests/ctre-build --config Release
+   cmake -S tests/benchmark-test -B tests/benchmark-test/ctre-build -DCMAKE_BUILD_TYPE=Release
+   cmake --build tests/benchmark-test/ctre-build --config Release
    ```
 
 2. 运行对比（每个场景取 N 次运行的最优值）：
 
    ```text
-   python tests/benchmark-tests/bench_compare.py --zcre tests/benchmark-tests/zcre-bench \
-       --ctre tests/benchmark-tests/ctre-build/ctre-bench --rounds 5 --repeats 3 --label <env>
+   python tests/benchmark-test/bench_compare.py --zcre tests/benchmark-test/zcre-bench \
+       --ctre tests/benchmark-test/ctre-build/ctre-bench --rounds 5 --repeats 3 --label <env>
    ```
 
 3. 报告优化时，请附上表格、机器类别、操作系统以及使用的确切命令。

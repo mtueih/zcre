@@ -1,0 +1,206 @@
+---
+// Renders the published differential report (website/data/differential-result.md,
+// or .zh-CN.md for the Chinese page) as HTML. The file is written whole by
+// `zig build result-publish` in tests/differential-test: a markdown skeleton (title,
+// intro, provenance line, category summary table) plus ready-made HTML failure
+// tables. This component only converts the small markdown subset that skeleton
+// uses — headings, paragraphs, pipe tables, bold/code/links inline — and passes
+// the HTML blocks through untouched. Presentation strings are already localized
+// by the publisher; nothing here is locale-specific except the data filename.
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+interface Props {
+    file: string;
+    emptyTitle: string;
+    emptyNote: string;
+}
+
+const { file, emptyTitle, emptyNote } = Astro.props;
+
+const candidates = [
+    resolve(process.cwd(), 'data', file),
+    resolve(process.cwd(), 'website/data', file),
+];
+const path = candidates.find((p) => existsSync(p));
+const source = path ? readFileSync(path, 'utf8') : '';
+
+const escapeHtml = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// Inline markdown subset used by the report skeleton: `code`, **bold**,
+// [text](url). Everything else is escaped literally.
+function inline(s: string): string {
+    let out = '';
+    let i = 0;
+    while (i < s.length) {
+        if (s[i] === '`') {
+            const end = s.indexOf('`', i + 1);
+            if (end > i) {
+                out += `<code>${escapeHtml(s.slice(i + 1, end))}</code>`;
+                i = end + 1;
+                continue;
+            }
+        }
+        if (s.startsWith('**', i)) {
+            const end = s.indexOf('**', i + 2);
+            if (end > i) {
+                out += `<strong>${escapeHtml(s.slice(i + 2, end))}</strong>`;
+                i = end + 2;
+                continue;
+            }
+        }
+        if (s[i] === '[') {
+            const m = /^\[([^\]]+)\]\(([^)\s]+)\)/.exec(s.slice(i));
+            if (m) {
+                out += `<a href="${escapeHtml(m[2])}">${escapeHtml(m[1])}</a>`;
+                i += m[0].length;
+                continue;
+            }
+        }
+        out += escapeHtml(s[i]);
+        i += 1;
+    }
+    return out;
+}
+
+function renderTable(rows: string[]): string {
+    const cells = (line: string) =>
+        line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+    const header = cells(rows[0]);
+    const aligns = cells(rows[1]).map((c) =>
+        c.endsWith(':') ? (c.startsWith(':') ? 'center' : 'right') : 'left',
+    );
+    const th = header.map((h, k) => `<th style="text-align:${aligns[k] ?? 'left'}">${inline(h)}</th>`).join('');
+    const body = rows.slice(2).map((r) => {
+        const tds = cells(r)
+            .map((c, k) => `<td style="text-align:${aligns[k] ?? 'left'}">${inline(c)}</td>`)
+            .join('');
+        return `<tr>${tds}</tr>`;
+    }).join('\n');
+    return `<table class="diff-summary"><thead><tr>${th}</tr></thead><tbody>\n${body}\n</tbody></table>`;
+}
+
+function renderMarkdown(md: string): string {
+    const lines = md.split('\n');
+    let html = '';
+    let para: string[] = [];
+    const flushPara = () => {
+        if (para.length) {
+            html += `<p>${inline(para.join(' '))}</p>\n`;
+            para = [];
+        }
+    };
+    let i = 0;
+    while (i < lines.length) {
+        const line = lines[i];
+        const trimmed = line.trim();
+        if (trimmed === '') {
+            flushPara();
+            i += 1;
+            continue;
+        }
+        if (trimmed === '---') {
+            flushPara();
+            html += '<hr />\n';
+            i += 1;
+            continue;
+        }
+        const heading = /^(#{1,4})\s+(.+)$/.exec(trimmed);
+        if (heading) {
+            flushPara();
+            const level = heading[1].length;
+            html += `<h${level}>${inline(heading[2])}</h${level}>\n`;
+            i += 1;
+            continue;
+        }
+        if (trimmed.startsWith('|')) {
+            flushPara();
+            const rows: string[] = [];
+            while (i < lines.length && lines[i].trim().startsWith('|')) {
+                rows.push(lines[i]);
+                i += 1;
+            }
+            html += renderTable(rows) + '\n';
+            continue;
+        }
+        para.push(trimmed);
+        i += 1;
+    }
+    flushPara();
+    return html;
+}
+
+// Split into raw-HTML blocks (<table>…</table>) and markdown segments. The
+// report's own "# title" is dropped — the page frontmatter owns the title.
+let rendered = '';
+if (source) {
+    const body = source.replace(/^#\s+[^\n]*\n+/, '');
+    const re = /<table>[\s\S]*?<\/table>/g;
+    let last = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(body)) !== null) {
+        rendered += renderMarkdown(body.slice(last, m.index));
+        rendered += `<div class="diff-failures">${m[0]}</div>\n`;
+        last = m.index + m[0].length;
+    }
+    rendered += renderMarkdown(body.slice(last));
+}
+---
+
+{
+    source ? (
+        <div class="diff-report" set:html={rendered} />
+    ) : (
+        <div class="diff-empty">
+            <h3>{emptyTitle}</h3>
+            <p>{emptyNote}</p>
+        </div>
+    )
+}
+
+<style is:global>
+    .diff-empty {
+        border: 1px dashed var(--sl-color-gray-5);
+        border-radius: 0.5rem;
+        padding: 1rem 1.25rem;
+    }
+    .diff-report hr {
+        border: 0;
+        border-top: 1px solid var(--sl-color-gray-5);
+        margin: 1.5rem 0;
+    }
+    .diff-report table.diff-summary {
+        display: table;
+        width: 100%;
+        white-space: normal;
+    }
+    .diff-report .diff-failures {
+        overflow-x: auto;
+        margin-bottom: 1.5rem;
+    }
+    .diff-report .diff-failures table {
+        display: table;
+        border-collapse: collapse;
+        width: 100%;
+        white-space: normal;
+    }
+    .diff-report .diff-failures th,
+    .diff-report .diff-failures td {
+        border: 1px solid var(--sl-color-gray-5);
+        padding: 0.35rem 0.75rem;
+        text-align: left;
+        vertical-align: top;
+    }
+    .diff-report .diff-failures th {
+        background: var(--sl-color-gray-6);
+        white-space: nowrap;
+    }
+    .diff-report .diff-failures td[rowspan] {
+        background: var(--sl-color-gray-6);
+    }
+    .diff-report .diff-failures code {
+        white-space: pre-wrap;
+        word-break: break-all;
+    }
+</style>
