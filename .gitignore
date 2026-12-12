@@ -11,8 +11,8 @@ tests/differential-tests/pcre2_dump.exe
 tests/differential-tests/differential-results.json
 
 # ---- Benchmark tests ----
-tests/benchmark-tests/ctre-build/
-tests/benchmark-tests/bench-report-*.md
+tests/benchmark-test/ctre-build/
+tests/benchmark-test/bench-report-*.md
 
 # ---- Compiled artifacts (cross-platform) ----
 *.exe

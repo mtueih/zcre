@@ -1,8 +1,8 @@
-# tests/benchmark-tests/
+# tests/benchmark-test/
 
 Paired benchmark binaries for zcre and CTRE. Both programs run the same four
 scenarios (dense/sparse corpus × boolean/capturing search) over the same
-corpus and print one result line per scenario. `tests/benchmark-tests/bench_compare.py` runs
+corpus and print one result line per scenario. `tests/benchmark-test/bench_compare.py` runs
 both binaries, verifies they agree on match counts and checksums, and prints a
 comparison table.
 
@@ -15,6 +15,6 @@ See the website Benchmarks page (`website/src/content/docs/benchmarks.mdx`) for 
 ```text
 cmake -S . -B ctre-build -DCMAKE_BUILD_TYPE=Release
 cmake --build ctre-build --config Release
-python tests/benchmark-tests/bench_compare.py --zcre tests/benchmark-tests/zcre-bench \
-    --ctre tests/benchmark-tests/ctre-build/ctre-bench --rounds 5
+python tests/benchmark-test/bench_compare.py --zcre tests/benchmark-test/zcre-bench \
+    --ctre tests/benchmark-test/ctre-build/ctre-bench --rounds 5
 ```

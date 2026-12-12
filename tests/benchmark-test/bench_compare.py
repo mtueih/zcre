@@ -16,8 +16,8 @@ absorbs cold-cache effects before the timed runs.  Use `--per-scenario` to
 fall back to one process per scenario for maximum isolation.
 
 Usage:
-    python tests/benchmark-tests/bench_compare.py --zcre tests/benchmark-tests/zcre-bench \
-        --ctre tests/benchmark-tests/ctre-build/ctre-bench --rounds 5
+    python tests/benchmark-test/bench_compare.py --zcre tests/benchmark-test/zcre-bench \
+        --ctre tests/benchmark-test/ctre-build/ctre-bench --rounds 5
 """
 
 import argparse

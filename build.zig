@@ -21,7 +21,7 @@ pub fn build(b: *std.Build) void {
     const unit_tests = b.addTest(.{ .root_module = unit_module });
     test_step.dependOn(&b.addRunArtifact(unit_tests).step);
 
-    // Black-box unit tests in tests/functional-tests/ consume the library through the
+    // Black-box unit tests in tests/functional-test/ consume the library through the
     // public `zcre` module, exactly as package consumers do; they double as
     // usage documentation.  The suite is split into several small executables
     // instead of one: every test instantiates full comptime-compiled regexes,
@@ -29,16 +29,16 @@ pub fn build(b: *std.Build) void {
     // memory peak past what CI runners provide.  Smaller units keep every
     // optimize mode testable.
     const api_test_roots = [_][]const u8{
-        "tests/functional-tests/syntax.zig",
-        "tests/functional-tests/pcre2.zig",
-        "tests/functional-tests/unicode.zig",
-        "tests/functional-tests/unicode_ucp.zig",
-        "tests/functional-tests/unicode_props.zig",
-        "tests/functional-tests/unicode_props2.zig",
-        "tests/functional-tests/captures.zig",
-        "tests/functional-tests/nullable_parity.zig",
-        "tests/functional-tests/runtime.zig",
-        "tests/functional-tests/cookbook.zig",
+        "tests/functional-test/syntax.zig",
+        "tests/functional-test/pcre2.zig",
+        "tests/functional-test/unicode.zig",
+        "tests/functional-test/unicode_ucp.zig",
+        "tests/functional-test/unicode_props.zig",
+        "tests/functional-test/unicode_props2.zig",
+        "tests/functional-test/captures.zig",
+        "tests/functional-test/nullable_parity.zig",
+        "tests/functional-test/runtime.zig",
+        "tests/functional-test/cookbook.zig",
     };
     for (api_test_roots) |root| {
         const test_module = b.createModule(.{
@@ -74,9 +74,9 @@ pub fn build(b: *std.Build) void {
     const dump_step = b.step("dump", "Build the capture dumper for the differential test");
     dump_step.dependOn(&dump_binary.step);
 
-    // Benchmark binary; workload-matched against tests/benchmark-tests/ctre_bench.cpp.
+    // Benchmark binary; workload-matched against tests/benchmark-test/ctre_bench.cpp.
     const bench_module = b.createModule(.{
-        .root_source_file = b.path("tests/benchmark-tests/bench.zig"),
+        .root_source_file = b.path("tests/benchmark-test/bench.zig"),
         .target = target,
         .optimize = optimize,
     });
