@@ -2,14 +2,6 @@
 zig-out/
 .zig-cache/
 
-# ---- Differential tests (PCRE2 oracle) ----
-tests/differential-tests/pcre2-build/
-tests/differential-tests/pcre2.tar.gz
-tests/differential-tests/pcre2-*/
-tests/differential-tests/pcre2_dump
-tests/differential-tests/pcre2_dump.exe
-tests/differential-tests/differential-results.json
-
 # ---- Benchmark tests ----
 tests/benchmark-test/ctre-build/
 tests/benchmark-test/bench-report-*.md

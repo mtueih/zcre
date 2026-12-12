@@ -1698,8 +1698,8 @@ test "backrefs and atomic groups" {
 }
 
 test "expanded fast path covers unrolled repeats" {
-    // Compiled program for `([0-9]{4,16})?A`, emitted by
-    // `zig build dump && zcre-dump --emit-view '([0-9]{4,16})?A'`.
+    // Compiled program for `([0-9]{4,16})?A`, captured from a debug dump of
+    // the compiler output.
     // Kept as a literal so this white-box test can live next to the engine
     // without importing the public API or the runtime compiler.
     const prog_view: program.View = .{

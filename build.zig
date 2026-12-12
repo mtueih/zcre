@@ -58,22 +58,6 @@ pub fn build(b: *std.Build) void {
         // decouples "build the library" from "run the tests".
     }
 
-    // Capture dumper used by tests/differential-tests/differential.py against a
-    // PCRE2 reference dumper (tests/differential-tests/pcre2_dump.c).
-    // The dump/bench steps depend directly on the executable's build step,
-    // so the binary lands in the Zig cache rather than in the repo tree.
-    // No installArtifact step is created: a library project has no
-    // user-facing artifacts to install.
-    const dump_module = b.createModule(.{
-        .root_source_file = b.path("tests/differential-tests/dump.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    dump_module.addImport("zcre", zcre_module);
-    const dump_binary = b.addExecutable(.{ .name = "zcre-dump", .root_module = dump_module });
-    const dump_step = b.step("dump", "Build the capture dumper for the differential test");
-    dump_step.dependOn(&dump_binary.step);
-
     // Benchmark binary; workload-matched against tests/benchmark-test/ctre_bench.cpp.
     const bench_module = b.createModule(.{
         .root_source_file = b.path("tests/benchmark-test/bench.zig"),

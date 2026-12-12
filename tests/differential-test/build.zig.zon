@@ -1,0 +1,22 @@
+.{
+    .name = .differential_test,
+    .version = "0.0.0",
+    .fingerprint = 0x7f877707ab50f038,
+    .minimum_zig_version = "0.17.0",
+    .paths = .{""},
+    .dependencies = .{
+        .zcre = .{
+            .path = "../..",
+        },
+        // PCRE2 10.49 sources, fetched and hash-locked by the Zig package
+        // manager. We only consume its src/ tree — the library is compiled
+        // by our own build.zig (upstream's bundled build.zig targets older
+        // Zig versions and does not compile with 0.17). A release tarball
+        // is used rather than a git URL: git deps expose their build.zig to
+        // the configurer, which would try to compile upstream's script.
+        .pcre2 = .{
+            .url = "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.gz",
+            .hash = "N-V-__8AAMcregAHVP_h9IJR2LtO7EaFla6EshF8-HAkMAVh",
+        },
+    },
+}
