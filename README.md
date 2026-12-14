@@ -520,4 +520,4 @@ documentation, and platform testing all help. Start with
 
 ## License
 
-zcre is distributed under the MIT License. See [LICENSE](LICENSE).
+zcre is distributed under the ISC License. See [LICENSE](LICENSE).
